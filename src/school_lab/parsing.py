@@ -19,7 +19,9 @@ def _reject_constant(value: str) -> object:
 def decode_json(line: str) -> object:
     try:
         return json.loads(
-            line, object_pairs_hook=_reject_repeated_keys, parse_constant=_reject_constant
+            line,
+            object_pairs_hook=_reject_repeated_keys,
+            parse_constant=_reject_constant,
         )
     except json.JSONDecodeError as exc:
         raise SubmissionError(

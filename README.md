@@ -1,33 +1,52 @@
-# ЛР 1 · Приём работ и расширяемые анализаторы
+# ЛР 1 Приём и анализ работ (Backend)
 
-Этап А реализует строгую валидацию и приём учебных сдач по траектории Backend. Пакету нужен Python 3.11 или новее. Команды выполняются из корня проекта.
+Пакет `school_lab` проверяет сдачи через Pydantic, хранит их в памяти и анализирует код без выполнения.
 
-## Запуск тестов из корня проекта
+## Установка и запуск
 
-Один раз создайте виртуальное окружение и установите пакет в режиме разработки. При таком способе установки pytest подхватывает последующие правки в `src/`.
-
-```bash
-python3 -m venv .venv
-.venv/bin/python -m pip install -e '.[backend,dev]'
-```
-
-Запускайте все тесты из корня проекта этой командой.
+Нужен Python 3.11 или новее. Команды для Bash выполняются из корня проекта.
 
 ```bash
-.venv/bin/python -m pytest
+python3 -m venv .venv-check
+source .venv-check/bin/activate
+python -m pip install '.[backend,dev]'
+python -m pytest
+python main.py
+python main.py data/invalid_submissions.jsonl
 ```
 
-Для приёмки этапа А в новом окружении используйте обычную установку `python -m pip install '.[backend,dev]'` и запустите `python -m pytest` тем же интерпретатором.
+По умолчанию CLI читает `data/submissions.jsonl`. Второй запуск показывает обработку дубликата, конфликта и ошибок входных данных.
 
-## Демонстрация импорта
+CLI выводит два JSON-документа.
 
-```bash
-.venv/bin/python main.py
-.venv/bin/python main.py data/invalid_submissions.jsonl
+1. Сводка `ImportSummary` содержит идентификаторы принятых сдач (`accepted`) и дубликатов (`duplicate`), а также список ошибок `errors` с полями `line_no`, `code`, `field`, `message`. После ошибки импорт продолжается.
+2. Массив отчётов по принятым сдачам. Анализатор `length` считает непустые строки текста и кода. Анализатор `template` ищет в коде весь шаблон из `data/assignments.json` с точностью до строки и пробела.
+
+## Повторный импорт и подключение анализатора
+
+```python
+from school_lab.analyzers import DeclarationAnalyzer
+from school_lab.application import build_application
+from school_lab.backend import import_source
+from school_lab.models import AnalysisContext, Assignment
+from school_lab.sources import InMemorySource, JSONLSource
+
+app = build_application()
+source = JSONLSource("data/submissions.jsonl")
+first = import_source(source, app.submission_service)
+
+with source.open() as records:
+    in_memory = InMemorySource([record.raw for record in records])
+second = import_source(in_memory, app.submission_service)
+assert second.duplicate == first.accepted
+
+app.analysis_service.registry.register("declaration", DeclarationAnalyzer)
+assignment = Assignment(
+    "assignment-01", "from typing import Iterable\n", ("Наличие функции solve",)
+)
+context = AnalysisContext(assignment)
+report = app.analysis_service.run(first.accepted[0], "declaration", context)
+print(report.review_required)
 ```
 
-По умолчанию `main.py` читает `data/submissions.jsonl`. Для каждой строки входного файла скрипт печатает Python-представление словаря с номером строки и результатом приёма или ошибкой.
-
-Демонстрационный файл даёт две принятые сдачи, один дубликат и три ошибки по строкам 2, 4 и 5. Они соответствуют повреждённому JSON, конфликту идентификатора и нарушению схемы. Повторный импорт корректного корпуса в тот же экземпляр репозитория даёт 12 дубликатов.
-
-Для одиночной записи передайте разобранный JSON-объект и сервис в `accept_payload(payload, service)`. Результат содержит статус, принятую сдачу и SHA-256. Ошибки адаптера представлены исключением `SubmissionError` с полями `code`, `field` и `message`. Импорт возвращает это исключение как результат отдельной строки и продолжает чтение. Репозиторий хранит записи в памяти процесса. Текст, код и строковое представление времени сохраняются в исходном виде.
+[Результаты проверок и ограничения](reports/lab-1.md)

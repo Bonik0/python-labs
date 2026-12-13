@@ -6,10 +6,12 @@ from pathlib import Path
 
 import pytest
 
-from school_lab.backend import DeclarationInput, accept_payload, import_jsonl
+from school_lab.backend import accept_payload, import_source
+from school_lab.dto import DeclarationInput
 from school_lab.errors import SubmissionError
 from school_lab.hashing import submission_hash
 from school_lab.models import AIDeclaration, Submission
+from school_lab.sources import JSONLSource
 
 DATA = Path(__file__).resolve().parents[1] / "data"
 
@@ -47,27 +49,47 @@ def test_accept_payload_preserves_input(payload, service):
         ({"ai_declaration": {"used": True}}, "ai_declaration.tool", "schema_error"),
         ({"ai_declaration": {0: False}}, "ai_declaration", "schema_error"),
         (
-            {"ai_declaration": DeclarationInput.model_construct(
-                used="yes", tool="IDE", purpose="review", verified_by_student=1
-            )},
+            {
+                "ai_declaration": DeclarationInput.model_construct(
+                    used="yes", tool="IDE", purpose="review", verified_by_student=1
+                )
+            },
             "ai_declaration",
             "schema_error",
         ),
         (
-            {"ai_declaration": {"used": True, "tool": "IDE", "purpose": None,
-                                "verified_by_student": True}},
+            {
+                "ai_declaration": {
+                    "used": True,
+                    "tool": "IDE",
+                    "purpose": None,
+                    "verified_by_student": True,
+                }
+            },
             "ai_declaration",
             "schema_error",
         ),
         (
-            {"ai_declaration": {"used": 1, "tool": None, "purpose": None,
-                                "verified_by_student": True}},
+            {
+                "ai_declaration": {
+                    "used": 1,
+                    "tool": None,
+                    "purpose": None,
+                    "verified_by_student": True,
+                }
+            },
             "ai_declaration.used",
             "schema_error",
         ),
         (
-            {"ai_declaration": {"used": "false", "tool": None, "purpose": None,
-                                "verified_by_student": True}},
+            {
+                "ai_declaration": {
+                    "used": "false",
+                    "tool": None,
+                    "purpose": None,
+                    "verified_by_student": True,
+                }
+            },
             "ai_declaration.used",
             "schema_error",
         ),
@@ -79,7 +101,9 @@ def test_accept_payload_preserves_input(payload, service):
         ({"text": "\ud800"}, "text", "schema_error"),
     ],
 )
-def test_invalid_payload_leaves_repository_unchanged(payload, service, updates, field, code):
+def test_invalid_payload_leaves_repository_unchanged(
+    payload, service, updates, field, code
+):
     accepted = accept_payload(payload, service)
     invalid = payload | updates
     original = deepcopy(invalid)
@@ -93,7 +117,6 @@ def test_invalid_payload_leaves_repository_unchanged(payload, service, updates, 
     assert invalid == original
     assert len(service.repository) == 1
     assert service.repository.get(accepted.submission_id) is accepted.submission
-
 
 
 def test_service_duplicate_and_conflict(payload, service):
@@ -146,7 +169,7 @@ def test_hash_ignores_json_key_order(payload, service):
 
 @pytest.mark.parametrize(
     "corrupt_line",
-    [b"{broken", b'{"schema_version":' + b"9" * 5000 + b"}", b"\xff"],
+    [b"{broken", b'{"schema_version":' + b"9" * 5000 + b"}", b'"\xff"'],
     ids=["invalid-syntax", "oversized-integer", "invalid-utf8"],
 )
 def test_import_continues_after_corrupt_line(tmp_path, payload, service, corrupt_line):
@@ -158,33 +181,44 @@ def test_import_continues_after_corrupt_line(tmp_path, payload, service, corrupt
     ]
     path.write_bytes(b"\n".join(rows) + b"\n")
 
-    first, broken, last = import_jsonl(path, service)
+    summary = import_source(JSONLSource(path), service)
 
-    assert (first.line_no, broken.line_no, last.line_no) == (1, 2, 3)
-    assert first.outcome.status == last.outcome.status == "accepted"
-    assert broken.outcome.code == "invalid_json"
+    assert summary.accepted == [payload["submission_id"], "second"]
+    assert summary.duplicate == []
+    assert [(error["line_no"], error["code"]) for error in summary.errors] == [
+        (2, "invalid_json"),
+    ]
     assert len(service.repository) == 2
 
 
 def test_import_distinguishes_errors_and_duplicate(service):
-    results = list(import_jsonl(DATA / "invalid_submissions.jsonl", service))
-    assert [row.line_no for row in results] == [1, 2, 3, 4, 5, 6]
-    assert [results[i].outcome.status for i in (0, 2, 5)] == [
-        "accepted", "duplicate", "accepted",
-    ]
-    assert [results[i].outcome.code for i in (1, 3, 4)] == [
-        "invalid_json", "conflict", "schema_error",
+    summary = import_source(JSONLSource(DATA / "invalid_submissions.jsonl"), service)
+    assert summary.accepted == ["sub-001", "sub-002"]
+    assert summary.duplicate == ["sub-001"]
+    assert [(error["line_no"], error["code"]) for error in summary.errors] == [
+        (2, "invalid_json"),
+        (4, "conflict"),
+        (5, "schema_error"),
     ]
     assert len(service.repository) == 2
 
 
 def test_public_corpus_is_accepted_then_deduplicated(service):
-    path = DATA / "submissions.jsonl"
-    accepted = list(import_jsonl(path, service))
-    repeated = list(import_jsonl(path, service))
-    assert [row.outcome.status for row in accepted] == ["accepted"] * 12
-    assert [row.outcome.status for row in repeated] == ["duplicate"] * 12
-    assert [row.outcome.content_hash for row in accepted] == [
-        row.outcome.content_hash for row in repeated
-    ]
+    source = JSONLSource(DATA / "submissions.jsonl")
+    first = import_source(source, service)
+    assert len(first.accepted) == 12
+    hashes = {}
+    for submission_id in first.accepted:
+        stored = service.repository.get(submission_id)
+        assert stored is not None
+        hashes[submission_id] = submission_hash(stored)
+
+    repeated = import_source(source, service)
+
+    assert repeated.duplicate == first.accepted
+    assert first.duplicate == repeated.accepted == first.errors == repeated.errors == []
+    for submission_id, original_hash in hashes.items():
+        stored = service.repository.get(submission_id)
+        assert stored is not None
+        assert submission_hash(stored) == original_hash
     assert len(service.repository) == 12

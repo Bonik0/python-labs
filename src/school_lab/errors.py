@@ -7,3 +7,7 @@ class SubmissionError(Exception):
 
     def to_dict(self) -> dict[str, str]:
         return {"code": self.code, "field": self.field, "message": self.message}
+
+
+class AnalysisFailure(Exception):
+    """Анализ завершился ошибкой или нарушил контракт."""
