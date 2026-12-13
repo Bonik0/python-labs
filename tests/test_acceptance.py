@@ -39,6 +39,7 @@ def test_accept_payload_preserves_input(payload, service):
         ({"submitted_at": "2026-09-01T10:01:00"}, "submitted_at", "schema_error"),
         ({"submitted_at": "ошибка"}, "submitted_at", "schema_error"),
         ({"student_id": " \t"}, "student_id", "schema_error"),
+        ({"template_id": " "}, "template_id", "schema_error"),
         ({"assignment_id": 1}, "assignment_id", "schema_error"),
         ({"code": 123}, "code", "schema_error"),
         ({0: "extra"}, "submission", "schema_error"),
@@ -60,6 +61,12 @@ def test_accept_payload_preserves_input(payload, service):
         ),
         (
             {"ai_declaration": {"used": 1, "tool": None, "purpose": None,
+                                "verified_by_student": True}},
+            "ai_declaration.used",
+            "schema_error",
+        ),
+        (
+            {"ai_declaration": {"used": "false", "tool": None, "purpose": None,
                                 "verified_by_student": True}},
             "ai_declaration.used",
             "schema_error",
@@ -108,6 +115,25 @@ def test_service_duplicate_and_conflict(payload, service):
     stored = service.repository.get(submission.submission_id)
     assert stored is submission
     assert submission_hash(stored) == accepted.content_hash
+
+
+def test_new_submission_id_preserves_both_versions(payload, service):
+    first = accept_payload(payload, service)
+    revised_payload = payload | {
+        "submission_id": f"{first.submission_id}-v2",
+        "code": payload["code"] + "\n# Новая версия\n",
+    }
+
+    second = accept_payload(revised_payload, service)
+
+    assert first.status == second.status == "accepted"
+    assert second.submission_id == revised_payload["submission_id"]
+    assert second.submission.code == revised_payload["code"]
+    assert second.content_hash != first.content_hash
+    assert len(service.repository) == 2
+    assert service.repository.get(first.submission_id) is first.submission
+    assert service.repository.get(second.submission_id) is second.submission
+    assert first.submission.code == payload["code"]
 
 
 def test_hash_ignores_json_key_order(payload, service):
