@@ -8,3 +8,4 @@ lecture/
 venv/
 
 .venv-check/
+.ruff_cache/
