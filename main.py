@@ -13,7 +13,7 @@ def main() -> None:
         "path",
         nargs="?",
         type=Path,
-        default=Path(__file__).resolve().parent / "data" / "invalid_submissions.jsonl",
+        default=Path(__file__).resolve().parent / "data" / "submissions.jsonl",
         help="путь к файлу (по умолчанию data/submissions.jsonl)",
     )
     args = parser.parse_args()
