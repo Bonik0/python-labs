@@ -1,0 +1,507 @@
+{
+  "version": "1.1",
+  "python": "3.12.3 (main, Aug 31 2026, 10:18:26) [GCC 13.3.0]",
+  "os": "Linux-7.0.0-38-generic-x86_64-with-glibc2.39",
+  "assignment": {
+    "assignment_id": "assignment-01",
+    "allowed_template": "from typing import Iterable\n",
+    "requirements": [
+      "Наличие функции solve"
+    ]
+  },
+  "split": {
+    "seed": 42,
+    "validation": [
+      "family-04",
+      "family-05",
+      "family-07",
+      "family-08",
+      "family-10"
+    ],
+    "test": [
+      "family-03",
+      "family-06",
+      "family-01",
+      "family-02",
+      "family-09"
+    ],
+    "functional_only": [
+      "legacy",
+      "count-0",
+      "count-1"
+    ]
+  },
+  "threshold": 0.6,
+  "validation": {
+    "index_metadata": {
+      "implementation": "1.1",
+      "assignment_id": "assignment-01",
+      "config_hash": "07c7f0cd4d6bdca0f7936def037185ccf126bd3b64cd8c5370a8af264590b21c",
+      "corpus_hash": "2bd3ac82bdffcb573261594a4585999f705c673dbc4b06430c1f10b4f634f56a",
+      "indexed": 15,
+      "unique_features": 147,
+      "links": 411,
+      "version": "af1eaf67f094fd94a86f57e5664981cce2a3f31b2a1d3b1cd647c18cfcf12ad1"
+    },
+    "analyzer": {
+      "method": "token-jaccard",
+      "version": "1.1",
+      "n": 3,
+      "template_policy": "exact-block-windows-v1",
+      "evidence_limit": 3
+    },
+    "full": {
+      "metrics": {
+        "total": 30,
+        "TP": 15,
+        "FP": 0,
+        "TN": 15,
+        "FN": 0,
+        "undefined": 0,
+        "positive_abstentions": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "abstention_rate": 0.0,
+        "operational_recall": 1.0
+      },
+      "retrieval": {
+        "eligible": 105,
+        "candidates": 105,
+        "relevant": 15,
+        "missed": 0,
+        "candidate_recall": 1.0,
+        "recall_loss": 0.0,
+        "reduction": 0.0
+      },
+      "errors": []
+    },
+    "index": {
+      "metrics": {
+        "total": 30,
+        "TP": 15,
+        "FP": 0,
+        "TN": 15,
+        "FN": 0,
+        "undefined": 0,
+        "positive_abstentions": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "abstention_rate": 0.0,
+        "operational_recall": 1.0
+      },
+      "retrieval": {
+        "eligible": 105,
+        "candidates": 105,
+        "relevant": 15,
+        "missed": 0,
+        "candidate_recall": 1.0,
+        "recall_loss": 0.0,
+        "reduction": 0.0
+      },
+      "errors": []
+    }
+  },
+  "test": {
+    "index_metadata": {
+      "implementation": "1.1",
+      "assignment_id": "assignment-01",
+      "config_hash": "07c7f0cd4d6bdca0f7936def037185ccf126bd3b64cd8c5370a8af264590b21c",
+      "corpus_hash": "1f0afa9e2ee48e9f07e1d6dd6d311e61141197180ee4c2b32f7e26c9c596183d",
+      "indexed": 15,
+      "unique_features": 140,
+      "links": 396,
+      "version": "3a4db2066f7026b1ec3755778555b4883e98b9063d790df3d436e187c3d690a9"
+    },
+    "analyzer": {
+      "method": "token-jaccard",
+      "version": "1.1",
+      "n": 3,
+      "template_policy": "exact-block-windows-v1",
+      "evidence_limit": 3
+    },
+    "full": {
+      "metrics": {
+        "total": 30,
+        "TP": 13,
+        "FP": 0,
+        "TN": 15,
+        "FN": 2,
+        "undefined": 0,
+        "positive_abstentions": 0,
+        "precision": 1.0,
+        "recall": 0.8666666666666667,
+        "f1": 0.9285714285714286,
+        "abstention_rate": 0.0,
+        "operational_recall": 0.8666666666666667
+      },
+      "retrieval": {
+        "eligible": 105,
+        "candidates": 105,
+        "relevant": 13,
+        "missed": 0,
+        "candidate_recall": 1.0,
+        "recall_loss": 0.0,
+        "reduction": 0.0
+      },
+      "errors": [
+        [
+          "sub-013",
+          "sub-015"
+        ],
+        [
+          "sub-014",
+          "sub-015"
+        ]
+      ]
+    },
+    "index": {
+      "metrics": {
+        "total": 30,
+        "TP": 13,
+        "FP": 0,
+        "TN": 15,
+        "FN": 2,
+        "undefined": 0,
+        "positive_abstentions": 0,
+        "precision": 1.0,
+        "recall": 0.8666666666666667,
+        "f1": 0.9285714285714286,
+        "abstention_rate": 0.0,
+        "operational_recall": 0.8666666666666667
+      },
+      "retrieval": {
+        "eligible": 105,
+        "candidates": 105,
+        "relevant": 13,
+        "missed": 0,
+        "candidate_recall": 1.0,
+        "recall_loss": 0.0,
+        "reduction": 0.0
+      },
+      "errors": [
+        [
+          "sub-013",
+          "sub-015"
+        ],
+        [
+          "sub-014",
+          "sub-015"
+        ]
+      ]
+    }
+  },
+  "diagnostics": {
+    "sources": {
+      "template-a": "from typing import Iterable\ndef solve(values: Iterable[int]) -> int:\n    numbers = list(values)\n    if not numbers:\n        return 0\n    return sum(numbers)\n",
+      "template-b": "from typing import Iterable\ndef solve(values: Iterable[int]) -> int:\n    numbers = list(values)\n    if not numbers:\n        return 0\n    return max(numbers)\n",
+      "loop-a": "def solve(xs):\n    total = 0\n    for x in xs:\n        total += x*x\n    return total\n",
+      "loop-b": "def solve(xs):\n    total = 0\n    for x in xs:\n        total += x**2\n    return total\n"
+    },
+    "cases": [
+      {
+        "allowed_template": "",
+        "index": {
+          "implementation": "1.1",
+          "assignment_id": "assignment-01",
+          "config_hash": "4ba8c648ebd7b8006a64365e90abd717655a648cee58eeb00ef009f3173ddcb4",
+          "corpus_hash": "1aac56700783bf69dc3c9cdb32f9c2de0400dc7aba2067dd04f26409154e26f4",
+          "indexed": 4,
+          "unique_features": 57,
+          "links": 102,
+          "version": "6144becbe191340cbd76bacfa56561d80b1c1d7a5422b26be43a77026b4ff9e7"
+        },
+        "derivation_relation": false,
+        "report": {
+          "left_submission_id": "template-a",
+          "right_submission_id": "template-b",
+          "assignment_id": "assignment-01",
+          "analyzer_id": "token-jaccard",
+          "analyzer_version": "1.1",
+          "config_hash": "4ba8c648ebd7b8006a64365e90abd717655a648cee58eeb00ef009f3173ddcb4",
+          "result": {
+            "status": "ok",
+            "score": 0.8285714285714286,
+            "explanation": "Общих признаков вне шаблона: 29. Сходство не доказывает нарушение.",
+            "evidence": [
+              {
+                "feature": [
+                  [
+                    "NAME",
+                    "Iterable"
+                  ],
+                  [
+                    "NAME",
+                    "def"
+                  ],
+                  [
+                    "NAME",
+                    "solve"
+                  ]
+                ],
+                "left": {
+                  "submission_id": "template-a",
+                  "field": "code",
+                  "start_line": 1,
+                  "end_line": 2
+                },
+                "right": {
+                  "submission_id": "template-b",
+                  "field": "code",
+                  "start_line": 1,
+                  "end_line": 2
+                }
+              },
+              {
+                "feature": [
+                  [
+                    "NAME",
+                    "Iterable"
+                  ],
+                  [
+                    "OP",
+                    "["
+                  ],
+                  [
+                    "NAME",
+                    "int"
+                  ]
+                ],
+                "left": {
+                  "submission_id": "template-a",
+                  "field": "code",
+                  "start_line": 2,
+                  "end_line": 2
+                },
+                "right": {
+                  "submission_id": "template-b",
+                  "field": "code",
+                  "start_line": 2,
+                  "end_line": 2
+                }
+              },
+              {
+                "feature": [
+                  [
+                    "NAME",
+                    "def"
+                  ],
+                  [
+                    "NAME",
+                    "solve"
+                  ],
+                  [
+                    "OP",
+                    "("
+                  ]
+                ],
+                "left": {
+                  "submission_id": "template-a",
+                  "field": "code",
+                  "start_line": 2,
+                  "end_line": 2
+                },
+                "right": {
+                  "submission_id": "template-b",
+                  "field": "code",
+                  "start_line": 2,
+                  "end_line": 2
+                }
+              }
+            ],
+            "template_evidence": []
+          },
+          "review_required": true
+        }
+      },
+      {
+        "allowed_template": "from typing import Iterable\ndef solve(values: Iterable[int]) -> int:\n    numbers = list(values)\n    if not numbers:\n        return 0\n",
+        "index": {
+          "implementation": "1.1",
+          "assignment_id": "assignment-01",
+          "config_hash": "053a1021a1f1acc4692702b2f313f1f709d5e55885ff2fcb18121a6e9872d78b",
+          "corpus_hash": "1aac56700783bf69dc3c9cdb32f9c2de0400dc7aba2067dd04f26409154e26f4",
+          "indexed": 4,
+          "unique_features": 28,
+          "links": 44,
+          "version": "56c2fb95ec0831e88d2ebc171daf855cde12f6ce2143947dd27044c5ecc13f90"
+        },
+        "derivation_relation": false,
+        "report": {
+          "left_submission_id": "template-a",
+          "right_submission_id": "template-b",
+          "assignment_id": "assignment-01",
+          "analyzer_id": "token-jaccard",
+          "analyzer_version": "1.1",
+          "config_hash": "053a1021a1f1acc4692702b2f313f1f709d5e55885ff2fcb18121a6e9872d78b",
+          "result": {
+            "status": "ok",
+            "score": 0.2,
+            "explanation": "Общих признаков вне шаблона: 1. Сходство не доказывает нарушение.",
+            "evidence": [
+              {
+                "feature": [
+                  [
+                    "OP",
+                    "("
+                  ],
+                  [
+                    "NAME",
+                    "numbers"
+                  ],
+                  [
+                    "OP",
+                    ")"
+                  ]
+                ],
+                "left": {
+                  "submission_id": "template-a",
+                  "field": "code",
+                  "start_line": 6,
+                  "end_line": 6
+                },
+                "right": {
+                  "submission_id": "template-b",
+                  "field": "code",
+                  "start_line": 6,
+                  "end_line": 6
+                }
+              }
+            ],
+            "template_evidence": [
+              {
+                "submission_id": "template-a",
+                "field": "code",
+                "start_line": 1,
+                "end_line": 5
+              },
+              {
+                "submission_id": "template-b",
+                "field": "code",
+                "start_line": 1,
+                "end_line": 5
+              }
+            ]
+          },
+          "review_required": false
+        }
+      },
+      {
+        "allowed_template": "",
+        "index": {
+          "implementation": "1.1",
+          "assignment_id": "assignment-01",
+          "config_hash": "4ba8c648ebd7b8006a64365e90abd717655a648cee58eeb00ef009f3173ddcb4",
+          "corpus_hash": "1aac56700783bf69dc3c9cdb32f9c2de0400dc7aba2067dd04f26409154e26f4",
+          "indexed": 4,
+          "unique_features": 57,
+          "links": 102,
+          "version": "6144becbe191340cbd76bacfa56561d80b1c1d7a5422b26be43a77026b4ff9e7"
+        },
+        "derivation_relation": false,
+        "report": {
+          "left_submission_id": "loop-a",
+          "right_submission_id": "loop-b",
+          "assignment_id": "assignment-01",
+          "analyzer_id": "token-jaccard",
+          "analyzer_version": "1.1",
+          "config_hash": "4ba8c648ebd7b8006a64365e90abd717655a648cee58eeb00ef009f3173ddcb4",
+          "result": {
+            "status": "ok",
+            "score": 0.6521739130434783,
+            "explanation": "Общих признаков вне шаблона: 15. Сходство не доказывает нарушение.",
+            "evidence": [
+              {
+                "feature": [
+                  [
+                    "NAME",
+                    "def"
+                  ],
+                  [
+                    "NAME",
+                    "solve"
+                  ],
+                  [
+                    "OP",
+                    "("
+                  ]
+                ],
+                "left": {
+                  "submission_id": "loop-a",
+                  "field": "code",
+                  "start_line": 1,
+                  "end_line": 1
+                },
+                "right": {
+                  "submission_id": "loop-b",
+                  "field": "code",
+                  "start_line": 1,
+                  "end_line": 1
+                }
+              },
+              {
+                "feature": [
+                  [
+                    "NAME",
+                    "for"
+                  ],
+                  [
+                    "NAME",
+                    "x"
+                  ],
+                  [
+                    "NAME",
+                    "in"
+                  ]
+                ],
+                "left": {
+                  "submission_id": "loop-a",
+                  "field": "code",
+                  "start_line": 3,
+                  "end_line": 3
+                },
+                "right": {
+                  "submission_id": "loop-b",
+                  "field": "code",
+                  "start_line": 3,
+                  "end_line": 3
+                }
+              },
+              {
+                "feature": [
+                  [
+                    "NAME",
+                    "in"
+                  ],
+                  [
+                    "NAME",
+                    "xs"
+                  ],
+                  [
+                    "OP",
+                    ":"
+                  ]
+                ],
+                "left": {
+                  "submission_id": "loop-a",
+                  "field": "code",
+                  "start_line": 3,
+                  "end_line": 3
+                },
+                "right": {
+                  "submission_id": "loop-b",
+                  "field": "code",
+                  "start_line": 3,
+                  "end_line": 3
+                }
+              }
+            ],
+            "template_evidence": []
+          },
+          "review_required": true
+        }
+      }
+    ]
+  }
+}

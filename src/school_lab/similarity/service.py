@@ -7,7 +7,7 @@ from school_lab.repositories import SubmissionRepository
 from school_lab.similarity.analyzer import SimilarityAnalyzer
 from school_lab.similarity.cache import FeatureCache
 from school_lab.similarity.models import PairReport, SubmissionFeatures
-from school_lab.similarity.retrieval import CandidateSearch, eligible
+from school_lab.similarity.retrieval import SearchRegistry, eligible
 
 
 class SimilarityService:
@@ -15,13 +15,16 @@ class SimilarityService:
         self,
         repository: SubmissionRepository,
         cache: FeatureCache,
-        search: CandidateSearch,
+        search_registry: SearchRegistry,
+        search: str,
         analyzer: SimilarityAnalyzer,
+        threshold: float | None = None,
     ) -> None:
         self.repository = repository
         self.cache = cache
-        self.search = search
+        self.search = search_registry.create(search, repository)
         self.analyzer = analyzer
+        self.threshold = threshold
 
     def _get(self, submission_id: str, context: AnalysisContext) -> Submission:
         item = self.repository.get(submission_id)
@@ -33,32 +36,34 @@ class SimilarityService:
             )
         return item
 
+    def _calculate_review_required(self, score: float) -> bool | None:
+        if self.threshold is None or score is None:
+            return None
+        return score >= self.threshold
+
     def _get_features(
         self,
         item: Submission,
         context: AnalysisContext,
-        analyzer: SimilarityAnalyzer,
     ) -> SubmissionFeatures:
-        features = self.cache.get(item, context, analyzer.config)
+        features = self.cache.get(item, context, self.analyzer.config)
         if features is None:
-            features = analyzer.extract_features(
+            features = self.analyzer.extract_features(
                 item, context.assignment.allowed_template
             )
-            self.cache.put(item, context, analyzer.config, features)
+            self.cache.put(item, context, self.analyzer.config, features)
         return features
 
     def prepare_assignment(self, context: AnalysisContext) -> None:
-        for item in self.repository.iter_by_assignment(
-            context.assignment.assignment_id
-        ):
-            self._get_features(item, context, self.analyzer)
+        items = self.repository.iter_by_assignment(context.assignment.assignment_id)
+        self.search.prepare(self._get_features(item, context) for item in items)
 
     def _results(
         self, pairs: Iterable[tuple[Submission, Submission]], context: AnalysisContext
     ) -> Iterator[PairReport]:
         for left, right in pairs:
-            left_features = self._get_features(left, context, self.analyzer)
-            right_features = self._get_features(right, context, self.analyzer)
+            left_features = self._get_features(left, context)
+            right_features = self._get_features(right, context)
             result = self.analyzer.compare_features(left_features, right_features)
             yield PairReport(
                 left_submission_id=left.submission_id,
@@ -67,6 +72,7 @@ class SimilarityService:
                 analyzer_id=self.analyzer.config.method,
                 analyzer_version=self.analyzer.config.version,
                 config_hash=self.cache.config_hash(context, self.analyzer.config),
+                review_required=self._calculate_review_required(result.score),
                 result=result,
             )
 
@@ -95,7 +101,7 @@ class SimilarityService:
         if k < 1:
             raise ValueError("k должен быть положительным")
         query = self._get(submission_id, context)
-        features = self._get_features(query, context, self.analyzer)
+        features = self._get_features(query, context)
         if features.error:
             raise AnalysisFailure(f"{submission_id}: {features.error}")
         pairs = ((query, other) for other in self.search.candidates(query))

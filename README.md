@@ -1,8 +1,10 @@
-ЛР1 проверяет и анализирует сдачи из JSONL. ЛР2 ищет похожие решения одного задания. Обе программы обрабатывают код без выполнения.
+# Лабораторные работы по Python
+
+ЛР1 принимает и анализирует сдачи из JSONL. ЛР2 ищет похожие решения одного задания.
 
 ## Установка
 
-Нужен Python 3.11 или новее. Выполняйте команды в Bash из корня проекта.
+Нужен Python 3.11 или новее. Выполняйте команды из корня проекта.
 
 ```bash
 python3 -m venv .venv
@@ -13,17 +15,12 @@ python -m pip install -e '.[backend,dev]'
 ## Запуск
 
 ```bash
-# ЛР1 — приём и анализ работ
 python cli/lab1.py
-
-# ЛР2 — пять наиболее похожих работ
-python cli/lab2.py --assignment-id assignment-01 --submission-id sub-001 --top-k 5
-
-# ЛР2 — все допустимые пары задания
 python cli/lab2.py --assignment-id assignment-01
+python cli/lab2.py --assignment-id assignment-01 --search index --submission-id sub-001 --top-k 5
 ```
 
-По умолчанию ЛР1 читает `data/submissions.jsonl`, ЛР2 — `data/lab2/submissions.jsonl`. Чтобы использовать свой JSONL, укажите путь после имени скрипта. 
+По умолчанию ЛР1 читает `data/submissions.jsonl`, ЛР2 — `data/lab2/submissions.jsonl`. Путь к своему JSONL можно указать после имени скрипта.
 
 ## Проверки
 
@@ -31,9 +28,15 @@ python cli/lab2.py --assignment-id assignment-01
 python -m pytest -q
 python -m ruff check cli scripts src tests
 python -m ruff format --check cli scripts src tests
-python scripts/benchmark.py
 ```
 
+## Отчёты
+
+- [ЛР1 — приём работ и расширяемые анализаторы](reports/lab-1.md)
+- [ЛР2 — анализ сходства, оценка и замеры](reports/lab-2.md)
+
+
+## ЛР1 
 ## Повторный импорт и подключение анализатора
 
 ```python
@@ -59,4 +62,3 @@ assignment = Assignment(
 context = AnalysisContext(assignment)
 report = app.analysis_service.run(first.accepted[0], "declaration", context)
 print(report.review_required)
-```

@@ -83,3 +83,4 @@ class PairReport:
     analyzer_version: str
     config_hash: str
     result: PairResult
+    review_required: bool | None = None

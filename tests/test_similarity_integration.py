@@ -15,7 +15,11 @@ from school_lab.similarity.models import (
     SimilarityConfig,
     SubmissionFeatures,
 )
-from school_lab.similarity.retrieval import CandidateSearch
+from school_lab.similarity.retrieval import (
+    CandidateSearch,
+    FullScanCandidates,
+    SearchRegistry,
+)
 from school_lab.similarity.service import SimilarityService
 from school_lab.sources import JSONLSource
 
@@ -147,7 +151,14 @@ def test_compare_reuses_cached_features(app, monkeypatch):
     assert service.compare("sub-001", "sub-002", CTX) == pair
 
 
-def test_service_uses_injected_analyzer(app):
+@pytest.fixture
+def search_registry():
+    registry = SearchRegistry()
+    registry.register("full", FullScanCandidates)
+    return registry
+
+
+def test_service_uses_injected_analyzer(app, search_registry):
     analyzer = create_autospec(SimilarityAnalyzer, instance=True, spec_set=True)
     analyzer.config = SimilarityConfig(method="test", version="2")
     left = SubmissionFeatures("sub-001", ())
@@ -157,7 +168,8 @@ def test_service_uses_injected_analyzer(app):
     service = SimilarityService(
         app.repository,
         cache=app.similarity_service.cache,
-        search=app.similarity_service.search,
+        search_registry=search_registry,
+        search="full",
         analyzer=analyzer,
     )
 
@@ -177,34 +189,38 @@ def test_service_uses_injected_analyzer(app):
     )
 
 
-def test_service_uses_injected_search(app):
+def test_service_uses_injected_search(app, search_registry):
     search = create_autospec(CandidateSearch, instance=True, spec_set=True)
     query = app.repository.get("sub-001")
     other = app.repository.get("sub-003")
     search.candidates.return_value = [other]
     search.pairs.return_value = [(query, other)]
+    search_registry.register("mock", lambda repository: search)
     service = SimilarityService(
         app.repository,
         cache=app.similarity_service.cache,
-        search=search,
+        search_registry=search_registry,
+        search="mock",
         analyzer=app.similarity_service.analyzer,
     )
 
     expected = service.compare("sub-001", "sub-003", CTX)
     assert service.top_k("sub-001", CTX) == [expected]
     assert list(service.compare_assignment(CTX)) == [expected]
+    search.prepare.assert_not_called()
     search.candidates.assert_called_once_with(query)
     search.pairs.assert_called_once_with(CTX.assignment.assignment_id)
 
 
-def test_service_uses_injected_cache(app):
+def test_service_uses_injected_cache(app, search_registry):
     cache = create_autospec(FeatureCache, instance=True, spec_set=True)
     cache.config_hash.return_value = "test-digest"
     cache.get.return_value = None
     service = SimilarityService(
         app.repository,
         cache=cache,
-        search=app.similarity_service.search,
+        search_registry=search_registry,
+        search="full",
         analyzer=app.similarity_service.analyzer,
     )
 
@@ -218,3 +234,62 @@ def test_service_uses_injected_cache(app):
     ):
         assert read.args == write.args[:3]
         assert write.args[3].submission_id == read.args[0].submission_id
+
+
+def test_index_equivalence(app):
+    other = build_application("index")
+    import_source(JSONLSource(DATA / "submissions.jsonl"), other.submission_service)
+    full = app.similarity_service
+    index = other.similarity_service
+    index.prepare_assignment(CTX)
+    expected = [p for p in full.compare_assignment(CTX) if p.result.score]
+    assert list(index.compare_assignment(CTX)) == expected
+    for sid in ("sub-001", "sub-009"):
+        hits = index.top_k(sid, CTX, 100)
+        assert hits == [p for p in full.top_k(sid, CTX, 100) if p.result.score]
+
+
+@pytest.mark.parametrize("method", ["full", "index"])
+def test_decision_without_retokenizing(method, monkeypatch):
+    app = build_application(method, threshold=None)
+    import_source(JSONLSource(DATA / "submissions.jsonl"), app.submission_service)
+    service = app.similarity_service
+    service.prepare_assignment(CTX)
+    before = service.compare("sub-013", "sub-015", CTX)
+    assert before.review_required is None
+    monkeypatch.setattr(
+        TokenJaccardAnalyzer,
+        "extract_features",
+        lambda *args: pytest.fail("re-tokenized"),
+    )
+    service.threshold = before.result.score
+    after = service.compare("sub-013", "sub-015", CTX)
+    assert after == replace(before, review_required=True)
+    assert after.config_hash == service.cache.config_hash(CTX, service.analyzer.config)
+    service.threshold = 0.6
+    assert service.compare("sub-013", "sub-015", CTX).review_required is False
+    assert service.compare("sub-008", "sub-009", CTX).review_required is None
+    service.prepare_assignment(CTX)
+
+
+def test_index_split_isolation(app):
+    import json
+
+    split = json.loads((DATA / "split.json").read_text())
+    origins = [
+        json.loads(line)
+        for line in (DATA / "provenance.jsonl").read_text().splitlines()
+    ]
+    indexed = []
+    for name in ("validation", "test"):
+        isolated = build_application("index")
+        ids = {
+            row["submission_id"] for row in origins if row["family_id"] in split[name]
+        }
+        for sid in ids:
+            isolated.submission_service.accept(app.repository.get(sid))
+        service = isolated.similarity_service
+        service.prepare_assignment(CTX)
+        indexed.append(set().union(*service.search.postings.values()))
+        assert indexed[-1] == ids
+    assert indexed[0].isdisjoint(indexed[1])

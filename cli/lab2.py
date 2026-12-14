@@ -30,6 +30,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--assignment-id", required=True, help="идентификатор задания")
     parser.add_argument("--submission-id", help="сдача для поиска похожих работ")
     parser.add_argument("--top-k", type=int, help="число кандидатов (по умолчанию 3)")
+    parser.add_argument("--search", choices=("full", "index"), default="full")
     args = parser.parse_args(argv)
     if args.top_k is not None and (not args.submission_id or args.top_k < 1):
         parser.error("--top-k требует --submission-id и положительного k")
@@ -41,7 +42,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.assignment_id not in assignments:
         parser.error("Укажите известное задание через --assignment-id")
 
-    app = build_application()
+    app = build_application(search=args.search)
     try:
         summary = import_source(JSONLSource(args.path), app.submission_service)
     except OSError as exc:
@@ -50,6 +51,7 @@ def main(argv: list[str] | None = None) -> int:
 
     context = AnalysisContext(assignments[args.assignment_id])
     try:
+        app.similarity_service.prepare_assignment(context)
         print_comparisons(app.similarity_service, context, args)
     except (OSError, AnalysisFailure, ValueError) as exc:
         parser.exit(2, f"Ошибка сравнения: {exc}\n")
