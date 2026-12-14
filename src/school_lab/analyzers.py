@@ -12,6 +12,7 @@ from school_lab.models import (
     Finding,
     Submission,
 )
+from school_lab.templates import template_ranges
 
 
 class Analyzer(Protocol):
@@ -152,22 +153,9 @@ class LengthAnalyzer:
         )
 
 
-def template_ranges(source_code: str, template: str) -> tuple[tuple[int, int], ...]:
-    if not template.strip():
-        return ()
-    source_lines = source_code.splitlines()
-    template_lines = template.splitlines()
-    width = len(template_lines)
-    return tuple(
-        (index + 1, index + width)
-        for index in range(len(source_lines) - width + 1)
-        if source_lines[index : index + width] == template_lines
-    )
-
-
 class TemplateAnalyzer:
     analyzer_id = "template"
-    analyzer_version = "1.0"
+    analyzer_version = "1.1"
 
     def analyze(
         self, submission: Submission, context: AnalysisContext

@@ -5,5 +5,12 @@
     "requirements": [
       "Наличие функции solve"
     ]
+  },
+  {
+    "assignment_id": "assignment-02",
+    "allowed_template": "",
+    "requirements": [
+      "Вернуть количество элементов"
+    ]
   }
 ]

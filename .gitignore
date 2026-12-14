@@ -9,3 +9,5 @@ venv/
 
 .venv-check/
 .ruff_cache/
+
+/reports/pairs.jsonl

@@ -1,0 +1,44 @@
+{"submission_id": "sub-001", "assignment_id": "assignment-01", "family_id": "legacy", "parent_id": null, "variant": "reference", "source": "data/submissions.jsonl"}
+{"submission_id": "sub-002", "assignment_id": "assignment-01", "family_id": "legacy", "parent_id": null, "variant": "identical_code", "source": "data/submissions.jsonl", "reference_id": "sub-001"}
+{"submission_id": "sub-003", "assignment_id": "assignment-01", "family_id": "legacy", "parent_id": null, "variant": "renamed_identifiers", "source": "data/submissions.jsonl", "reference_id": "sub-001"}
+{"submission_id": "sub-004", "assignment_id": "assignment-01", "family_id": "legacy", "parent_id": null, "variant": "for_loop", "source": "data/submissions.jsonl"}
+{"submission_id": "sub-005", "assignment_id": "assignment-01", "family_id": "legacy", "parent_id": null, "variant": "unfiltered_sum", "source": "data/submissions.jsonl"}
+{"submission_id": "sub-006", "assignment_id": "assignment-01", "family_id": "legacy", "parent_id": null, "variant": "map_filter", "source": "data/submissions.jsonl"}
+{"submission_id": "sub-007", "assignment_id": "assignment-01", "family_id": "legacy", "parent_id": null, "variant": "format_and_comment", "source": "data/submissions.jsonl", "reference_id": "sub-001"}
+{"submission_id": "sub-008", "assignment_id": "assignment-01", "family_id": "legacy", "parent_id": null, "variant": "syntax_error", "source": "data/submissions.jsonl"}
+{"submission_id": "sub-009", "assignment_id": "assignment-01", "family_id": "legacy", "parent_id": null, "variant": "comment_only", "source": "data/submissions.jsonl"}
+{"submission_id": "sub-010", "assignment_id": "assignment-01", "family_id": "legacy", "parent_id": null, "variant": "constant_return", "source": "data/submissions.jsonl"}
+{"submission_id": "sub-011", "assignment_id": "assignment-01", "family_id": "legacy", "parent_id": null, "variant": "for_loop", "source": "data/submissions.jsonl"}
+{"submission_id": "sub-012", "assignment_id": "assignment-01", "family_id": "legacy", "parent_id": null, "variant": "same_student_revision", "source": "data/submissions.jsonl", "reference_id": "sub-001"}
+{"submission_id": "sub-013", "assignment_id": "assignment-01", "family_id": "family-01", "parent_id": null, "variant": "original", "source": "synthetic_lab2"}
+{"submission_id": "sub-014", "assignment_id": "assignment-01", "family_id": "family-01", "parent_id": "sub-013", "variant": "copy", "source": "synthetic_lab2"}
+{"submission_id": "sub-015", "assignment_id": "assignment-01", "family_id": "family-01", "parent_id": "sub-013", "variant": "renamed", "source": "synthetic_lab2"}
+{"submission_id": "sub-016", "assignment_id": "assignment-01", "family_id": "family-02", "parent_id": null, "variant": "original", "source": "synthetic_lab2"}
+{"submission_id": "sub-017", "assignment_id": "assignment-01", "family_id": "family-02", "parent_id": "sub-016", "variant": "copy", "source": "synthetic_lab2"}
+{"submission_id": "sub-018", "assignment_id": "assignment-01", "family_id": "family-02", "parent_id": "sub-016", "variant": "renamed", "source": "synthetic_lab2"}
+{"submission_id": "sub-019", "assignment_id": "assignment-01", "family_id": "family-03", "parent_id": null, "variant": "original", "source": "synthetic_lab2"}
+{"submission_id": "sub-020", "assignment_id": "assignment-01", "family_id": "family-03", "parent_id": "sub-019", "variant": "copy", "source": "synthetic_lab2"}
+{"submission_id": "sub-021", "assignment_id": "assignment-01", "family_id": "family-03", "parent_id": "sub-019", "variant": "renamed", "source": "synthetic_lab2"}
+{"submission_id": "sub-022", "assignment_id": "assignment-01", "family_id": "family-04", "parent_id": null, "variant": "original", "source": "synthetic_lab2"}
+{"submission_id": "sub-023", "assignment_id": "assignment-01", "family_id": "family-04", "parent_id": "sub-022", "variant": "copy", "source": "synthetic_lab2"}
+{"submission_id": "sub-024", "assignment_id": "assignment-01", "family_id": "family-04", "parent_id": "sub-022", "variant": "renamed", "source": "synthetic_lab2"}
+{"submission_id": "sub-025", "assignment_id": "assignment-01", "family_id": "family-05", "parent_id": null, "variant": "original", "source": "synthetic_lab2"}
+{"submission_id": "sub-026", "assignment_id": "assignment-01", "family_id": "family-05", "parent_id": "sub-025", "variant": "copy", "source": "synthetic_lab2"}
+{"submission_id": "sub-027", "assignment_id": "assignment-01", "family_id": "family-05", "parent_id": "sub-025", "variant": "renamed", "source": "synthetic_lab2"}
+{"submission_id": "sub-028", "assignment_id": "assignment-01", "family_id": "family-06", "parent_id": null, "variant": "original", "source": "synthetic_lab2"}
+{"submission_id": "sub-029", "assignment_id": "assignment-01", "family_id": "family-06", "parent_id": "sub-028", "variant": "copy", "source": "synthetic_lab2"}
+{"submission_id": "sub-030", "assignment_id": "assignment-01", "family_id": "family-06", "parent_id": "sub-028", "variant": "renamed", "source": "synthetic_lab2"}
+{"submission_id": "sub-031", "assignment_id": "assignment-01", "family_id": "family-07", "parent_id": null, "variant": "original", "source": "synthetic_lab2"}
+{"submission_id": "sub-032", "assignment_id": "assignment-01", "family_id": "family-07", "parent_id": "sub-031", "variant": "copy", "source": "synthetic_lab2"}
+{"submission_id": "sub-033", "assignment_id": "assignment-01", "family_id": "family-07", "parent_id": "sub-031", "variant": "renamed", "source": "synthetic_lab2"}
+{"submission_id": "sub-034", "assignment_id": "assignment-01", "family_id": "family-08", "parent_id": null, "variant": "original", "source": "synthetic_lab2"}
+{"submission_id": "sub-035", "assignment_id": "assignment-01", "family_id": "family-08", "parent_id": "sub-034", "variant": "copy", "source": "synthetic_lab2"}
+{"submission_id": "sub-036", "assignment_id": "assignment-01", "family_id": "family-08", "parent_id": "sub-034", "variant": "renamed", "source": "synthetic_lab2"}
+{"submission_id": "sub-037", "assignment_id": "assignment-02", "family_id": "count-0", "parent_id": null, "variant": "length", "source": "synthetic_lab2"}
+{"submission_id": "sub-038", "assignment_id": "assignment-02", "family_id": "count-1", "parent_id": null, "variant": "generator_count", "source": "synthetic_lab2"}
+{"submission_id": "sub-039", "assignment_id": "assignment-01", "family_id": "family-09", "parent_id": null, "variant": "original", "source": "synthetic_lab2"}
+{"submission_id": "sub-040", "assignment_id": "assignment-01", "family_id": "family-09", "parent_id": "sub-039", "variant": "copy", "source": "synthetic_lab2"}
+{"submission_id": "sub-041", "assignment_id": "assignment-01", "family_id": "family-09", "parent_id": "sub-039", "variant": "renamed", "source": "synthetic_lab2"}
+{"submission_id": "sub-042", "assignment_id": "assignment-01", "family_id": "family-10", "parent_id": null, "variant": "original", "source": "synthetic_lab2"}
+{"submission_id": "sub-043", "assignment_id": "assignment-01", "family_id": "family-10", "parent_id": "sub-042", "variant": "copy", "source": "synthetic_lab2"}
+{"submission_id": "sub-044", "assignment_id": "assignment-01", "family_id": "family-10", "parent_id": "sub-042", "variant": "renamed", "source": "synthetic_lab2"}

@@ -6,14 +6,14 @@
 
 | Команда | Принято | Дубликатов | Ошибок | Отчётов |
 | --- | ---: | ---: | ---: | ---: |
-| `python main.py` | 12 | 0 | 0 | 24 |
-| `python main.py data/invalid_submissions.jsonl` | 2 | 1 | 3 | 4 |
+| `python cli/lab1.py` | 12 | 0 | 0 | 24 |
+| `python cli/lab1.py data/invalid_submissions.jsonl` | 2 | 1 | 3 | 4 |
 
 Первый запуск завершился с кодом 0, второй с кодом 1. Во втором случае строка 2 содержит повреждённый JSON, строка 4 вызывает конфликт, а строка 5 нарушает схему. При отсутствии файла CLI вернул код 2.
 
 В полный прогон `python -m pytest -q` вошли [сквозные тесты](../tests/test_integration.py) для `JSONLSource` и `InMemorySource`. Для каждого источника первый импорт дал 12 принятых сдач, повторный в том же приложении — 12 дубликатов. В обоих случаях проверены 24 отчёта, содержимое и хеши сдач остались прежними.
 
-Ruff 0.17.7 проверил 19 файлов. Команды `python -m ruff check main.py src tests` и `python -m ruff format --check main.py src tests` прошли без замечаний.
+Команды `python -m ruff check cli src tests` и `python -m ruff format --check cli src tests` прошли без замечаний.
 
 ## Этап А - Приём и валидация
 

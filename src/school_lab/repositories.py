@@ -1,9 +1,12 @@
+from collections.abc import Iterator
 from typing import Protocol
 
 from school_lab.models import Submission
 
 
 class SubmissionRepository(Protocol):
+    def iter_by_assignment(self, assignment_id: str) -> Iterator[Submission]: ...
+
     def get(self, submission_id: str) -> Submission | None: ...
 
     def add_if_absent(self, submission: Submission) -> Submission | None:
@@ -25,3 +28,8 @@ class InMemorySubmissionRepository:
 
     def __len__(self) -> int:
         return len(self._items)
+
+    def iter_by_assignment(self, assignment_id: str) -> Iterator[Submission]:
+        return (
+            item for item in self._items.values() if item.assignment_id == assignment_id
+        )

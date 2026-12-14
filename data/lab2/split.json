@@ -1,0 +1,22 @@
+{
+  "seed": 42,
+  "validation": [
+    "family-04",
+    "family-05",
+    "family-07",
+    "family-08",
+    "family-10"
+  ],
+  "test": [
+    "family-03",
+    "family-06",
+    "family-01",
+    "family-02",
+    "family-09"
+  ],
+  "functional_only": [
+    "legacy",
+    "count-0",
+    "count-1"
+  ]
+}
