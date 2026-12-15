@@ -219,9 +219,6 @@ class AnalyzerRegistry:
             raise AnalysisFailure("Требуется непустое уникальное имя анализатора")
         self._factories[name] = factory
 
-    def is_registered(self, name: str) -> bool:
-        return name in self._factories
-
     def create(self, name: str) -> Analyzer:
         try:
             factory = self._factories[name]

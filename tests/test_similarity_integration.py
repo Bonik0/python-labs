@@ -293,3 +293,61 @@ def test_index_split_isolation(app):
         indexed.append(set().union(*service.search.postings.values()))
         assert indexed[-1] == ids
     assert indexed[0].isdisjoint(indexed[1])
+
+
+@pytest.mark.parametrize("search", ["full", "index"])
+def test_similarity_analysis_report(search):
+    app = build_application(search=search)
+    import_source(JSONLSource(DATA / "submissions.jsonl"), app.submission_service)
+
+    report = app.analysis_service.run("sub-001", "token-jaccard", CTX)
+
+    assert report.review_required
+    assert len(report.findings) == 3
+    app.similarity_service.prepare_assignment(CTX)
+    pairs = app.similarity_service.top_k("sub-001", CTX)
+    for finding, pair in zip(report.findings, pairs, strict=True):
+        assert finding.kind == "similarity"
+        assert finding.score == pair.result.score
+        assert pair.right_submission_id in finding.explanation
+        assert finding.evidence == tuple(m.left for m in pair.result.evidence)
+    assert report.findings[0].evidence
+
+
+def test_similarity_analysis_without_candidates_and_threshold(app):
+    local = build_application(search="index", threshold=None)
+    local.submission_service.accept(app.repository.get("sub-001"))
+    report = local.analysis_service.run("sub-001", "token-jaccard", CTX)
+    assert report.findings == ()
+    assert not report.review_required
+
+    local.submission_service.accept(app.repository.get("sub-002"))
+    report = local.analysis_service.run("sub-001", "token-jaccard", CTX)
+    assert report.findings[0].score == 1
+    assert not report.review_required
+
+
+def test_similarity_adapter_rejects_changed_submission(app):
+    adapter = app.analysis_service.registry.create("token-jaccard")
+    changed = replace(app.repository.get("sub-001"), code="pass")
+    with pytest.raises(AnalysisFailure, match="Версия сдачи"):
+        adapter.analyze(changed, CTX)
+
+
+def test_similarity_analysis_invalid_query(app):
+    report = app.analysis_service.run("sub-008", "token-jaccard", CTX)
+    (finding,) = report.findings
+    assert finding.kind == "processing_error"
+    assert finding.score is None
+    assert finding.evidence == ()
+    assert "Некорректный Python" in finding.explanation
+    assert not report.review_required
+
+
+def test_similarity_analysis_propagates_service_failure(app, monkeypatch):
+    def fail(*args):
+        raise AnalysisFailure("Сбой поиска")
+
+    monkeypatch.setattr(type(app.similarity_service), "top_k", fail)
+    with pytest.raises(AnalysisFailure, match="Сбой поиска"):
+        app.analysis_service.run("sub-001", "token-jaccard", CTX)

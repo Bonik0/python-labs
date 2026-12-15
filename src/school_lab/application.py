@@ -30,8 +30,6 @@ class Application:
     similarity_service: SimilarityService
 
 
-
-
 def create_similarity_service(
     repository: SubmissionRepository,
     *,
@@ -106,6 +104,4 @@ def build_job_service(
         queue_limit=queue_limit,
         timeout_seconds=timeout_seconds,
     )
-    return JobService(
-        app.repository, app.analysis_service.registry, repository, executor
-    )
+    return JobService(app.analysis_service, repository, executor)

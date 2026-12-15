@@ -53,7 +53,7 @@ def main(argv: list[str] | None = None) -> int:
             exit_code = 1
             continue
         context = AnalysisContext(assignment)
-        for analyzer in ("length", "template"):
+        for analyzer in ("length", "template", "token-jaccard"):
             report = app.analysis_service.run(submission_id, analyzer, context)
             reports.append(asdict(report))
     print(json.dumps(reports, ensure_ascii=False, indent=2))

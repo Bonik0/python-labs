@@ -28,14 +28,20 @@ class AnalysisService:
         self.repository = repository
         self.registry = registry
 
-    def run(
-        self, submission_id: str, analyzer_name: str, context: AnalysisContext
-    ) -> AnalysisReport:
+    def get_submission_for_analysis(
+        self, submission_id: str, context: AnalysisContext
+    ) -> Submission:
         value = self.repository.get(submission_id)
         if value is None:
             raise AnalysisFailure("Анализ возможен после приёма сдачи")
         if value.assignment_id != context.assignment.assignment_id:
             raise AnalysisFailure("Требуется контекст соответствующего задания")
+        return value
+
+    def run(
+        self, submission_id: str, analyzer_name: str, context: AnalysisContext
+    ) -> AnalysisReport:
+        value = self.get_submission_for_analysis(submission_id, context)
         analyzer = self.registry.create(analyzer_name)
         report = analyzer.analyze(value, context)
         validate_report(report, value, context)
