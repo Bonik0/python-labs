@@ -11,3 +11,19 @@ class SubmissionError(Exception):
 
 class AnalysisFailure(Exception):
     """Анализ завершился ошибкой или нарушил контракт."""
+
+
+class InvalidSourceError(AnalysisFailure):
+    """Из исходного кода проверяемой сдачи нельзя извлечь признаки."""
+
+
+class QueueFullError(Exception):
+    """В очереди нет места для нового задания."""
+
+
+class JobNotFoundError(Exception):
+    """Задание с указанным ID не найдено."""
+
+
+class ExecutorClosedError(Exception):
+    """Исполнитель не принимает новые задания."""

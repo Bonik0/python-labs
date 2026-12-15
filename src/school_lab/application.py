@@ -1,8 +1,16 @@
 from dataclasses import dataclass
 
 from school_lab.analyzers import AnalyzerRegistry, LengthAnalyzer, TemplateAnalyzer
-from school_lab.repositories import InMemorySubmissionRepository
+from school_lab.jobs.executor import JobExecutor
+from school_lab.jobs.repository import InMemoryJobRepository
+from school_lab.jobs.service import JobService
+from school_lab.repositories import (
+    InMemorySubmissionRepository,
+    SubmissionRepository,
+    ThreadSafeInMemorySubmissionRepository,
+)
 from school_lab.services import AnalysisService, SubmissionService
+from school_lab.similarity.adapter import SimilarityAnalysisAdapter
 from school_lab.similarity.analyzer import TokenJaccardAnalyzer
 from school_lab.similarity.cache import InMemoryFeatureCache
 from school_lab.similarity.models import SimilarityConfig
@@ -22,14 +30,31 @@ class Application:
     similarity_service: SimilarityService
 
 
-DEFAULT_THRESHOLD = 0.6
+
+
+def create_similarity_service(
+    repository: SubmissionRepository,
+    *,
+    search_registry: SearchRegistry,
+    search: str,
+    threshold: float | None,
+    config: SimilarityConfig,
+) -> SimilarityService:
+    return SimilarityService(
+        repository,
+        cache=InMemoryFeatureCache(),
+        search_registry=search_registry,
+        search=search,
+        threshold=threshold,
+        analyzer=TokenJaccardAnalyzer(config),
+    )
 
 
 def build_application(
     search: str = "full",
-    threshold: float | None = DEFAULT_THRESHOLD,
+    threshold: float | None = 0.6,
 ) -> Application:
-    repository = InMemorySubmissionRepository()
+    repository = ThreadSafeInMemorySubmissionRepository()
     analyzer_registry = AnalyzerRegistry()
     analyzer_registry.register("length", LengthAnalyzer)
     analyzer_registry.register("template", TemplateAnalyzer)
@@ -38,16 +63,49 @@ def build_application(
     search_registry.register("full", FullScanCandidates)
     search_registry.register("index", InvertedIndexCandidates)
 
+    config = SimilarityConfig()
+    analyzer_registry.register(
+        config.method,
+        lambda: SimilarityAnalysisAdapter(
+            create_similarity_service(
+                repository,
+                search_registry=search_registry,
+                search=search,
+                threshold=threshold,
+                config=config,
+            )
+        ),
+    )
+
     return Application(
         repository,
         SubmissionService(repository),
         AnalysisService(repository, analyzer_registry),
-        SimilarityService(
+        create_similarity_service(
             repository,
-            cache=InMemoryFeatureCache(),
             search_registry=search_registry,
             search=search,
             threshold=threshold,
-            analyzer=TokenJaccardAnalyzer(SimilarityConfig()),
+            config=config,
         ),
+    )
+
+
+def build_job_service(
+    app: Application,
+    *,
+    concurrency_limit: int = 3,
+    queue_limit: int = 20,
+    timeout_seconds: float = 30.0,
+) -> JobService:
+    repository = InMemoryJobRepository()
+    executor = JobExecutor(
+        repository,
+        app.analysis_service,
+        concurrency_limit=concurrency_limit,
+        queue_limit=queue_limit,
+        timeout_seconds=timeout_seconds,
+    )
+    return JobService(
+        app.repository, app.analysis_service.registry, repository, executor
     )

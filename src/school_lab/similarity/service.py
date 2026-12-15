@@ -1,7 +1,7 @@
 from collections.abc import Iterable, Iterator
 from heapq import nsmallest
 
-from school_lab.errors import AnalysisFailure
+from school_lab.errors import AnalysisFailure, InvalidSourceError
 from school_lab.models import AnalysisContext, Submission
 from school_lab.repositories import SubmissionRepository
 from school_lab.similarity.analyzer import SimilarityAnalyzer
@@ -103,7 +103,7 @@ class SimilarityService:
         query = self._get(submission_id, context)
         features = self._get_features(query, context)
         if features.error:
-            raise AnalysisFailure(f"{submission_id}: {features.error}")
+            raise InvalidSourceError(f"{submission_id}: {features.error}")
         pairs = ((query, other) for other in self.search.candidates(query))
         ranked = (
             report
