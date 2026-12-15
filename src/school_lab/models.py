@@ -1,6 +1,8 @@
 from dataclasses import asdict, dataclass, field
 from typing import Literal
 
+from pydantic import RootModel
+
 from school_lab.errors import SubmissionError
 
 
@@ -23,6 +25,11 @@ class Submission:
     code: str
     template_id: str | None
     ai_declaration: AIDeclaration
+
+
+class SubmissionPayload(RootModel[Submission]):
+    def to_domain(self) -> Submission:
+        return self.root
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,6 +91,11 @@ class AnalysisReport:
     findings: tuple[Finding, ...]
     created_at: str
     review_required: bool
+
+
+class ReportPayload(RootModel[AnalysisReport]):
+    def to_domain(self) -> AnalysisReport:
+        return self.root
 
 
 @dataclass(frozen=True, slots=True)

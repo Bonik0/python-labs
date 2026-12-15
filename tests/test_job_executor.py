@@ -7,6 +7,7 @@ import pytest
 from school_lab.analyzers import make_report
 from school_lab.application import build_application, build_job_service
 from school_lab.errors import ExecutorClosedError, QueueFullError
+from school_lab.jobs.repository import InMemoryJobRepository
 from school_lab.models import AIDeclaration, AnalysisContext, Assignment, Submission
 
 CONTEXT = AnalysisContext(Assignment("synthetic", "", ()))
@@ -216,6 +217,48 @@ def test_shutdown_cancels_jobs_and_waits_for_sync_call():
     asyncio.run(scenario())
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failed_submission", ["s0", "s1"])
+async def test_shutdown_waits_even_if_cancellation_write_fails(
+    monkeypatch, failed_submission
+):
+    attempted = asyncio.Event()
+    update = InMemoryJobRepository.update
+
+    async def fail_cancellation(self, job):
+        if job.status == "cancelled" and job.submission_id == failed_submission:
+            attempted.set()
+            raise OSError("Не удалось сохранить отмену")
+        await update(self, job)
+
+    monkeypatch.setattr(InMemoryJobRepository, "update", fail_cancellation)
+    _, jobs, analyzer = setup_jobs(2, concurrency_limit=1)
+    analyzer.blocked.add("s0")
+    await jobs.__aenter__()
+    running = await jobs.submit("s0", "slow", CONTEXT)
+    queued = await jobs.submit("s1", "slow", CONTEXT)
+    await asyncio.wait_for(analyzer.started.get(), 3)
+    closing = asyncio.create_task(jobs.__aexit__(None, None, None))
+    try:
+        await asyncio.wait_for(attempted.wait(), 3)
+        assert not closing.done()
+        assert analyzer.active == 1
+    finally:
+        analyzer.release.set()
+    with pytest.raises(OSError, match="Не удалось сохранить отмену"):
+        await closing
+    assert analyzer.active == 0
+    assert await jobs.get_report(running.job_id) is None
+
+    async with jobs:
+        assert (await jobs.get_job(running.job_id)).error_code == "interrupted"
+        expected = "interrupted" if failed_submission == "s1" else "cancelled"
+        assert (await jobs.get_job(queued.job_id)).error_code == expected
+        fresh = await jobs.submit("s1", "slow", CONTEXT)
+        await wait_for_status(jobs, fresh, "succeeded")
+    assert analyzer.calls == ["s0", "s1"]
+
+
 @pytest.mark.parametrize(
     "parameter", ["concurrency_limit", "queue_limit", "timeout_seconds"]
 )
@@ -223,3 +266,60 @@ def test_shutdown_cancels_jobs_and_waits_for_sync_call():
 def test_nonpositive_limits(parameter, value):
     with pytest.raises(ValueError):
         build_job_service(build_application(), **{parameter: value})
+
+
+@pytest.mark.asyncio
+async def test_key_retry_and_full_queue():
+    from school_lab.errors import IdempotencyConflict
+
+    _, jobs, analyzer = setup_jobs(2, concurrency_limit=1, queue_limit=1)
+    analyzer.blocked.add("s0")
+    analyzer.failed.add("s0")
+    async with jobs:
+        try:
+            job = await jobs.submit("s0", "slow", CONTEXT, "first")
+            await asyncio.wait_for(analyzer.started.get(), 3)
+            await jobs.submit("s1", "slow", CONTEXT, "other")
+            assert (
+                await jobs.submit("s0", "slow", CONTEXT, "first")
+            ).job_id == job.job_id
+            for sid, name, ctx in [
+                ("s1", "slow", CONTEXT),
+                ("s0", "length", CONTEXT),
+                ("s0", "slow", replace(CONTEXT, config_version="2")),
+            ]:
+                with pytest.raises(IdempotencyConflict):
+                    await jobs.submit(sid, name, ctx, "first")
+            with pytest.raises(QueueFullError):
+                await jobs.submit("s0", "slow", CONTEXT, "retry")
+        finally:
+            analyzer.release.set()
+        failed = await wait_for_status(jobs, job, "failed")
+        assert await jobs.submit("s0", "slow", CONTEXT, "first") == failed
+        analyzer.failed.clear()
+        retry = await jobs.submit("s0", "slow", CONTEXT, "retry")
+        assert retry.attempt_no == 2
+        await wait_for_status(jobs, retry, "succeeded")
+        assert await jobs.get_job(job.job_id) == failed
+        assert analyzer.calls.count("s0") == 2
+
+
+@pytest.mark.asyncio
+async def test_worker_logs_failed_commit_before_shutdown(monkeypatch, caplog):
+    commit_attempted = asyncio.Event()
+
+    async def complete(self, job, report):
+        commit_attempted.set()
+        raise RuntimeError("Не удалось сохранить отчёт")
+
+    monkeypatch.setattr(InMemoryJobRepository, "complete", complete)
+    _, jobs, analyzer = setup_jobs(1, concurrency_limit=1)
+    async with jobs:
+        job = await jobs.submit("s0", "slow", CONTEXT, "first")
+        await asyncio.wait_for(commit_attempted.wait(), 3)
+        assert job.job_id in caplog.text
+        assert "RuntimeError" in caplog.text
+        assert (await jobs.get_job(job.job_id)).status == "running"
+        assert await jobs.get_report(job.job_id) is None
+    assert caplog.text.count(job.job_id) == 1
+    assert analyzer.active == 0

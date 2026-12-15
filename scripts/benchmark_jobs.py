@@ -110,8 +110,12 @@ class MeasuredAnalysisService(AnalysisService):
 async def run_through_service(app, ids, analyzer_id, context):
     async with build_job_service(app, concurrency_limit=WORKERS) as service:
         pending = {
-            (await service.submit(submission_id, analyzer_id, context)).job_id
-            for submission_id in ids
+            (
+                await service.submit(
+                    submission_id, analyzer_id, context, f"benchmark-{index}"
+                )
+            ).job_id
+            for index, submission_id in enumerate(ids)
         }
         errors = 0
         while pending:

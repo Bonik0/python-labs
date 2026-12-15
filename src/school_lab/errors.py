@@ -27,3 +27,7 @@ class JobNotFoundError(Exception):
 
 class ExecutorClosedError(Exception):
     """Исполнитель не принимает новые задания."""
+
+
+class IdempotencyConflict(Exception):
+    """Ключ уже использован для другого запроса."""

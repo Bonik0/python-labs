@@ -5,6 +5,7 @@ from school_lab.jobs.executor import JobExecutor
 from school_lab.jobs.repository import InMemoryJobRepository
 from school_lab.jobs.service import JobService
 from school_lab.repositories import (
+    AsyncInMemorySubmissionRepository,
     InMemorySubmissionRepository,
     SubmissionRepository,
     ThreadSafeInMemorySubmissionRepository,
@@ -33,11 +34,14 @@ class Application:
 def create_similarity_service(
     repository: SubmissionRepository,
     *,
-    search_registry: SearchRegistry,
     search: str,
     threshold: float | None,
     config: SimilarityConfig,
 ) -> SimilarityService:
+    search_registry = SearchRegistry()
+    search_registry.register("full", FullScanCandidates)
+    search_registry.register("index", InvertedIndexCandidates)
+
     return SimilarityService(
         repository,
         cache=InMemoryFeatureCache(),
@@ -53,40 +57,42 @@ def build_application(
     threshold: float | None = 0.6,
 ) -> Application:
     repository = ThreadSafeInMemorySubmissionRepository()
+    analyzer_registry = build_registry(repository, search, threshold)
+    similarity_service = create_similarity_service(
+        repository, search=search, threshold=threshold, config=SimilarityConfig()
+    )
+    return Application(
+        repository,
+        SubmissionService(repository),
+        AnalysisService(repository, analyzer_registry),
+        similarity_service,
+    )
+
+
+def build_registry(
+    repository: SubmissionRepository,
+    search: str = "full",
+    threshold: float | None = 0.6,
+) -> AnalyzerRegistry:
     analyzer_registry = AnalyzerRegistry()
     analyzer_registry.register("length", LengthAnalyzer)
     analyzer_registry.register("template", TemplateAnalyzer)
-
-    search_registry = SearchRegistry()
-    search_registry.register("full", FullScanCandidates)
-    search_registry.register("index", InvertedIndexCandidates)
 
     config = SimilarityConfig()
     analyzer_registry.register(
         config.method,
         lambda: SimilarityAnalysisAdapter(
             create_similarity_service(
-                repository,
-                search_registry=search_registry,
-                search=search,
-                threshold=threshold,
-                config=config,
+                repository, search=search, threshold=threshold, config=config
             )
         ),
     )
+    return analyzer_registry
 
-    return Application(
-        repository,
-        SubmissionService(repository),
-        AnalysisService(repository, analyzer_registry),
-        create_similarity_service(
-            repository,
-            search_registry=search_registry,
-            search=search,
-            threshold=threshold,
-            config=config,
-        ),
-    )
+
+def build_analysis_service(repository: SubmissionRepository) -> AnalysisService:
+    registry = build_registry(repository)
+    return AnalysisService(repository, registry)
 
 
 def build_job_service(
@@ -104,4 +110,6 @@ def build_job_service(
         queue_limit=queue_limit,
         timeout_seconds=timeout_seconds,
     )
-    return JobService(app.analysis_service, repository, executor)
+    return JobService(
+        AsyncInMemorySubmissionRepository(app.repository), repository, executor
+    )

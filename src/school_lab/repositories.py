@@ -2,16 +2,50 @@ from collections.abc import Iterator
 from threading import Lock
 from typing import Protocol
 
-from school_lab.models import Submission
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
+
+from school_lab.db.models import SubmissionRow
+from school_lab.db.session import SessionFactory, SyncSessionFactory
+from school_lab.hashing import submission_hash
+from school_lab.models import Submission, SubmissionPayload
+
+
+def _assignment_payloads(assignment_id: str):
+    return (
+        select(SubmissionRow.payload)
+        .where(SubmissionRow.assignment_id == assignment_id)
+        .order_by(SubmissionRow.submission_id)
+    )
+
+
+def _insert_submission(submission: Submission):
+    return (
+        insert(SubmissionRow)
+        .values(
+            submission_id=submission.submission_id,
+            student_id=submission.student_id,
+            assignment_id=submission.assignment_id,
+            submission_hash=submission_hash(submission),
+            payload=SubmissionPayload(root=submission).model_dump(mode="json"),
+        )
+        .on_conflict_do_nothing()
+        .returning(SubmissionRow.submission_id)
+    )
 
 
 class SubmissionRepository(Protocol):
     def iter_by_assignment(self, assignment_id: str) -> Iterator[Submission]: ...
 
     def get(self, submission_id: str) -> Submission | None: ...
-
     def add_if_absent(self, submission: Submission) -> Submission | None:
         """Сохранить сдачу или вернуть ранее сохранённую."""
+
+
+class AsyncSubmissionRepository(Protocol):
+    async def get(self, submission_id: str) -> Submission | None: ...
+    async def add_if_absent(self, submission: Submission) -> Submission | None: ...
+    async def list_by_assignment(self, assignment_id: str) -> list[Submission]: ...
 
 
 class InMemorySubmissionRepository:
@@ -57,3 +91,71 @@ class ThreadSafeInMemorySubmissionRepository(InMemorySubmissionRepository):
         with self._lock:
             snapshot = tuple(super().iter_by_assignment(assignment_id))
         return iter(snapshot)
+
+
+class AsyncInMemorySubmissionRepository:
+    def __init__(self, repository: SubmissionRepository) -> None:
+        self.repository = repository
+
+    async def get(self, submission_id: str) -> Submission | None:
+        return self.repository.get(submission_id)
+
+    async def add_if_absent(self, submission: Submission) -> Submission | None:
+        return self.repository.add_if_absent(submission)
+
+    async def list_by_assignment(self, assignment_id: str) -> list[Submission]:
+        return list(self.repository.iter_by_assignment(assignment_id))
+
+
+class PostgresSubmissionRepository:
+    def __init__(self, sessions: SessionFactory) -> None:
+        self.sessions = sessions
+
+    async def get(self, submission_id: str) -> Submission | None:
+        async with self.sessions() as session:
+            row = await session.get(SubmissionRow, submission_id)
+            return (
+                SubmissionPayload.model_validate(row.payload).to_domain()
+                if row
+                else None
+            )
+
+    async def add_if_absent(self, submission: Submission) -> Submission | None:
+        async with self.sessions.begin() as session:
+            submission_id = await session.scalar(_insert_submission(submission))
+
+            if submission_id is not None:
+                return None
+
+            previous = await session.get(SubmissionRow, submission.submission_id)
+            return SubmissionPayload.model_validate(previous.payload).to_domain()
+
+    async def list_by_assignment(self, assignment_id: str) -> list[Submission]:
+        async with self.sessions() as session:
+            rows = await session.scalars(_assignment_payloads(assignment_id))
+            return [SubmissionPayload.model_validate(row).to_domain() for row in rows]
+
+
+class SyncPostgresSubmissionRepository:
+    def __init__(self, sessions: SyncSessionFactory) -> None:
+        self.sessions = sessions
+
+    def get(self, submission_id: str) -> Submission | None:
+        with self.sessions() as session:
+            row = session.get(SubmissionRow, submission_id)
+            if row is None:
+                return None
+            return SubmissionPayload.model_validate(row.payload).to_domain()
+
+    def iter_by_assignment(self, assignment_id: str) -> Iterator[Submission]:
+        with self.sessions() as session:
+            rows = session.scalars(_assignment_payloads(assignment_id)).all()
+        return (SubmissionPayload.model_validate(row).to_domain() for row in rows)
+
+    def add_if_absent(self, submission: Submission) -> Submission | None:
+        with self.sessions.begin() as session:
+            if session.scalar(_insert_submission(submission)) is not None:
+                return None
+
+            previous = session.get(SubmissionRow, submission.submission_id)
+            return SubmissionPayload.model_validate(previous.payload).to_domain()

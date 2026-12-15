@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
@@ -11,9 +12,10 @@ from school_lab.jobs.repository import JobRepository
 from school_lab.models import AnalysisContext, AnalysisReport
 from school_lab.services import AnalysisService
 
+LOGGER = logging.getLogger(__name__)
+
 
 class JobExecutor:
-
     def __init__(
         self,
         repository: JobRepository,
@@ -120,12 +122,21 @@ class JobExecutor:
 
     async def _worker(self) -> None:
         while True:
-            item = await self._take_next()
-            if item is None:
-                return
-
-            job, context = item
-            await self._execute(job, context)
+            job_id = None
+            try:
+                item = await self._take_next()
+                if item is None:
+                    return
+                job, context = item
+                job_id = job.job_id
+                await self._execute(job, context)
+            except Exception as exc:
+                LOGGER.error(
+                    "Воркер остановлен из-за ошибки %s, job_id=%s",
+                    type(exc).__name__,
+                    job_id,
+                )
+                raise
 
     async def __aenter__(self) -> Self:
         if self._pool is not None:
@@ -179,18 +190,27 @@ class JobExecutor:
         if cancellation is not None:
             raise cancellation
 
-    async def _shutdown(self) -> None:
+    async def _cancel_pending(self) -> None:
         async with self._lock:
             self._wake_up.set()
-            for job, _ in tuple(self._queue.values()):
-                await self._finish_with_error(job, "cancelled", "cancelled")
-            for job in tuple(self._running.values()):
+            pending = [job for job, _ in self._queue.values()]
+            pending.extend(self._running.values())
+            self._queue.clear()
+            self._running.clear()
+            for job in pending:
                 await self._finish_with_error(job, "cancelled", "cancelled")
 
+    async def _shutdown(self) -> None:
         try:
-            await asyncio.gather(*self._workers)
+            await self._cancel_pending()
+        finally:
+            await self._close_workers()
+
+    async def _close_workers(self) -> None:
+        try:
+            await asyncio.gather(*self._workers, return_exceptions=True)
         finally:
             if self._pool is not None:
-                self._pool.shutdown()
+                await asyncio.to_thread(self._pool.shutdown)
                 self._pool = None
             self._workers.clear()
