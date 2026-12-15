@@ -37,7 +37,6 @@ class InMemorySubmissionRepository:
 
 
 class ThreadSafeInMemorySubmissionRepository(InMemorySubmissionRepository):
-
     def __init__(self) -> None:
         super().__init__()
         self._lock = Lock()
