@@ -64,14 +64,38 @@ def headers(token):
     return {"Authorization": f"Bearer {token}"}
 
 
+async def wait_ready(api):
+    async with asyncio.timeout(4):
+        while (await api.get("/health/ready")).status_code != 200:
+            await asyncio.sleep(0.01)
+
+
 @asynccontextmanager
-async def client(**kwargs):
+async def client(*, wait_for_recovery=True, **kwargs):
     app = create_app(url=URL, tokens=TOKENS, **kwargs)
     async with (
         app.router.lifespan_context(app),
         AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as api,
     ):
+        if wait_for_recovery:
+            await wait_ready(api)
         yield api
+
+
+async def test_services_live_for_one_application_lifespan():
+    app = create_app(url=URL, tokens=TOKENS)
+    async with app.router.lifespan_context(app):
+        jobs = app.state.jobs
+        assert jobs.ready
+        async with asyncio.timeout(4):
+            while not app.state.initialized:
+                await asyncio.sleep(0.01)
+    assert not jobs.ready
+
+    async with app.router.lifespan_context(app):
+        assert app.state.jobs is not jobs
+        assert app.state.jobs.ready
+    assert not app.state.jobs.ready
 
 
 async def test_storage_rollback_and_recovery(sample):
@@ -109,36 +133,38 @@ async def test_storage_rollback_and_recovery(sample):
         )
         await jobs.add(first)
         with pytest.raises(ValueError):
-            await jobs.update(replace(first, status="timed_out"))
-        running = replace(first, status="running", started_at=now)
-        await jobs.update(running)
-        done = replace(running, status="succeeded", finished_at=now)
+            await jobs.fail(sid, "timeout", timed_out=True)
+        running, attempt = await jobs.start_attempt(sid)
+        assert running == replace(
+            first, status="running", started_at=attempt.started_at
+        )
         report = AnalysisReport(
             sid, sid, receipt.content_hash, "length", "1", "config", (), now, False
         )
         with pytest.raises(TypeError):
-            await jobs.complete(done, None)
+            await jobs.complete(sid, 1, None)
         with pytest.raises(ValueError):
             await jobs.complete(
-                done, replace(report, submission_id=other.submission_id)
+                sid, 1, replace(report, submission_id=other.submission_id)
             )
         assert await jobs.get(sid) == running
         assert await jobs.get_report(sid) is None
-        await jobs.complete(done, report)
+        await jobs.complete(sid, 1, report)
+        done = await jobs.get(sid)
+        assert await jobs.attempts(sid) == [
+            replace(attempt, status="succeeded", finished_at=done.finished_at)
+        ]
         with pytest.raises(ValueError):
-            await jobs.update(running)
+            await jobs.start_attempt(sid)
         second = replace(
             first, job_id=sid + "2", idempotency_key=sid + "2", attempt_no=2
         )
         await jobs.add(second)
-        active = replace(second, status="running", started_at=now)
-        await jobs.update(active)
-        # Повтор первичного ключа отчёта вызывает ошибку внутри транзакции.
+        active, active_attempt = await jobs.start_attempt(second.job_id)
         with pytest.raises(IntegrityError):
-            await jobs.complete(
-                replace(active, status="succeeded", finished_at=now), report
-            )
+            await jobs.complete(active.job_id, 1, report)
         assert await jobs.get(active.job_id) == active
+        assert await jobs.attempts(active.job_id) == [active_attempt]
         assert await jobs.get_report(active.job_id) is None
         queued = replace(
             first, job_id=sid + "3", idempotency_key=sid + "3", attempt_no=3
@@ -151,7 +177,7 @@ async def test_storage_rollback_and_recovery(sample):
             result = (await api.get("/jobs/" + job.job_id, headers=headers("a"))).json()
             assert (
                 result["status"] == "failed"
-                and result["error_code"] == "interrupted"
+                and result["error_code"] == "context_mismatch"
                 and result["finished_at"]
             )
         assert (await api.get("/jobs/" + sid, headers=headers("a"))).json()[
@@ -308,3 +334,192 @@ async def test_http_cancellation_and_queue(sample, monkeypatch):
         finally:
             slow.release.set()
     assert slow.calls == [sid]
+
+
+@pytest.mark.parametrize("committed", [False, True])
+async def test_crash_and_restart(sample, monkeypatch, committed):
+    sid = sample["submission_id"]
+    path = f"/submissions/{sid}/analysis"
+    body = {"analyzer_id": "length", "idempotency_key": sid}
+    crashed = asyncio.Event()
+    results = []
+    complete = PostgresJobRepository.complete
+
+    async def crash(self, job_id, attempt_no, report):
+        results.append(report)
+        if committed:
+            await complete(self, job_id, attempt_no, report)
+        crashed.set()
+        raise RuntimeError("simulated crash")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(PostgresJobRepository, "complete", crash)
+        async with client() as api:
+            api.headers.update(headers("a"))
+            await api.post("/submissions", json=sample)
+            job_id = (await api.post(path, json=body)).json()["job_id"]
+            await asyncio.wait_for(crashed.wait(), 3)
+            state = (await api.get("/jobs/" + job_id)).json()
+            assert state["status"] == ("succeeded" if committed else "running")
+    async with client() as api:
+        await wait_success(api, "/jobs/" + job_id)
+        assert (await api.post(path, json=body, headers=headers("a"))).json()[
+            "job_id"
+        ] == job_id
+    engine, sessions = connect(URL)
+    try:
+        repo = PostgresJobRepository(sessions)
+        reports = await repo.list_reports(sid)
+        assert len(reports) == 1
+        assert (reports[0] == results[0]) == committed
+        assert await repo.complete(job_id, 1, results[0]) == (
+            await repo.get(job_id),
+            reports[0],
+        )
+        history = await repo.attempts(job_id)
+        assert [a.error_code for a in history] == (
+            [None] if committed else ["interrupted", None]
+        )
+        assert all(a.finished_at for a in history)
+        assert len(await repo.list_reports(sid)) == 1
+        assert (await repo.summary())["statuses"]["succeeded"] >= 1
+    finally:
+        await engine.dispose()
+
+
+async def test_unavailable_database_at_startup(caplog):
+    app = create_app(url="postgresql+asyncpg://127.0.0.1:1/school_test", tokens=TOKENS)
+    async with (
+        app.router.lifespan_context(app),
+        AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as api,
+    ):
+        async with asyncio.timeout(4):
+            while "db_unavailable" not in caplog.text:
+                await asyncio.sleep(0.01)
+        assert (await api.get("/health/live")).status_code == 200
+        assert (await api.get("/health/ready")).status_code == 503
+        assert (
+            await api.post(
+                "/submissions/s/analysis",
+                headers=headers("a"),
+                json={"analyzer_id": "length", "idempotency_key": "key"},
+            )
+        ).status_code == 503
+
+
+async def test_readiness_recovers(monkeypatch):
+    pending = PostgresJobRepository.pending
+    attempted = asyncio.Event()
+
+    async def unavailable(self):
+        attempted.set()
+        raise ConnectionRefusedError
+
+    monkeypatch.setattr(PostgresJobRepository, "pending", unavailable)
+    async with client(wait_for_recovery=False) as api:
+        await asyncio.wait_for(attempted.wait(), 2)
+        assert (await api.get("/health/live")).status_code == 200
+        assert (await api.get("/health/ready")).status_code == 503
+        monkeypatch.setattr(PostgresJobRepository, "pending", pending)
+        await wait_ready(api)
+
+
+async def test_background_recovery_allows_submissions_but_blocks_job_changes(
+    sample, monkeypatch
+):
+    sid = sample["submission_id"]
+    path = f"/submissions/{sid}/analysis"
+    body = {"analyzer_id": "length", "idempotency_key": sid}
+    async with client() as api:
+        api.headers.update(headers("a"))
+        assert (await api.post("/submissions", json=sample)).status_code == 201
+        job_path = "/jobs/" + (await api.post(path, json=body)).json()["job_id"]
+        await wait_success(api, job_path)
+
+    pending = PostgresJobRepository.pending
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def blocked(self):
+        started.set()
+        await release.wait()
+        return await pending(self)
+
+    monkeypatch.setattr(PostgresJobRepository, "pending", blocked)
+    async with asyncio.timeout(5), client(wait_for_recovery=False) as api:
+        api.headers.update(headers("a"))
+        await started.wait()
+        assert (await api.get("/health/live")).status_code == 200
+        assert (await api.get("/health/ready")).status_code == 503
+        assert (await api.get(job_path)).status_code == 200
+        assert (await api.get(f"/submissions/{sid}/reports")).status_code == 200
+        other = dict(sample, submission_id=sid + "-other")
+        assert (await api.post("/submissions", json=other)).status_code == 201
+        assert (await api.post("/submissions", json=sample)).status_code == 200
+        assert (await api.post(path, json=body)).status_code == 503
+        assert (await api.post(job_path + "/cancel")).status_code == 503
+        release.set()
+        await wait_ready(api)
+        assert (await api.post("/submissions", json=sample)).status_code == 200
+        assert (await api.post(path, json=body)).status_code == 202
+        assert (await api.post(job_path + "/cancel")).status_code == 200
+
+
+async def test_permanent_recovery_failure_stays_unready(monkeypatch, caplog):
+    attempted = asyncio.Event()
+
+    async def broken(self):
+        attempted.set()
+        raise ValueError("private-detail")
+
+    monkeypatch.setattr(PostgresJobRepository, "pending", broken)
+    async with client(wait_for_recovery=False) as api:
+        await asyncio.wait_for(attempted.wait(), 2)
+        assert (await api.get("/health/live")).status_code == 200
+        assert (await api.get("/health/ready")).status_code == 503
+        assert "recovery_failed" in caplog.text
+        assert "ValueError" in caplog.text
+        assert "private-detail" not in caplog.text
+
+
+async def test_commit_rollback_then_retry(sample):
+    from sqlalchemy import event
+    from sqlalchemy.orm import Session
+
+    sid = sample["submission_id"]
+    attempted = []
+
+    def fail_first_commit(session):
+        for row in session.new:
+            if isinstance(row, ReportRow) and row.payload["submission_id"] == sid:
+                attempted.append(row.report_id)
+                if len(attempted) == 1:
+                    raise ConnectionError("commit interrupted")
+
+    event.listen(Session, "before_commit", fail_first_commit)
+    try:
+        async with client() as api:
+            api.headers.update(headers("a"))
+            await api.post("/submissions", json=sample)
+            response = await api.post(
+                f"/submissions/{sid}/analysis",
+                json={"analyzer_id": "length", "idempotency_key": sid},
+            )
+            await wait_success(api, "/jobs/" + response.json()["job_id"])
+            reports = (await api.get(f"/submissions/{sid}/reports")).json()
+            assert len(reports) == 1
+            assert attempted == [reports[0]["report_id"]] * 2
+    finally:
+        event.remove(Session, "before_commit", fail_first_commit)
+
+
+async def test_shutdown_handles_unavailable_database(monkeypatch, caplog):
+    async def unavailable(self):
+        raise ConnectionError("private-detail")
+
+    async with client():
+        monkeypatch.setattr(PostgresJobRepository, "summary", unavailable)
+
+    assert "summary_failed" in caplog.text
+    assert "ConnectionError" in caplog.text
+    assert "private-detail" not in caplog.text

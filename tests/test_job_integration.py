@@ -11,6 +11,7 @@ from school_lab.application import build_application, build_job_service
 from school_lab.backend import import_source
 from school_lab.errors import AnalysisFailure, ExecutorClosedError, JobNotFoundError
 from school_lab.hashing import stable_hash, submission_hash
+from school_lab.jobs.retry import RetryPolicy
 from school_lab.models import AnalysisContext, Assignment
 from school_lab.similarity.analyzer import TokenJaccardAnalyzer
 from school_lab.sources import JSONLSource
@@ -44,7 +45,7 @@ def test_submit_validates_and_records_job_metadata():
             pytest.fail("Проверка имени создала анализатор")
 
         app.analysis_service.registry.register("lazy", unexpected_factory)
-        jobs = build_job_service(app, queue_limit=1)
+        jobs = build_job_service(app, retry=RetryPolicy(), queue_limit=1)
         with pytest.raises(ExecutorClosedError):
             await jobs.submit(submission.submission_id, "length", CONTEXT)
         async with jobs:
@@ -80,7 +81,9 @@ def test_submit_validates_and_records_job_metadata():
 
 def test_unknown_analyzer_fails_during_execution():
     async def scenario():
-        async with build_job_service(load_application(), concurrency_limit=1) as jobs:
+        async with build_job_service(
+            load_application(), retry=RetryPolicy(), concurrency_limit=1
+        ) as jobs:
             unknown = await jobs.submit(IDS[0], "missing", CONTEXT)
             valid = await jobs.submit(IDS[0], "length", CONTEXT)
 
@@ -102,7 +105,7 @@ def test_parallel_similarity_matches_sequential(search):
             app.analysis_service.run(submission_id, "token-jaccard", CONTEXT)
             for submission_id in IDS
         ]
-        async with build_job_service(app) as jobs:
+        async with build_job_service(app, retry=RetryPolicy()) as jobs:
             queued = [await jobs.submit(sid, "token-jaccard", CONTEXT) for sid in IDS]
             for job, expected in zip(queued, reference, strict=True):
                 assert (await get_finished(jobs, job)).status == "succeeded"
@@ -155,13 +158,12 @@ def test_event_loop_and_submission_acceptance_during_cpu_analysis(monkeypatch):
             return extract(self, *args)
 
         monkeypatch.setattr(TokenJaccardAnalyzer, "extract_features", gated_extract)
-        async with build_job_service(app) as jobs:
+        async with build_job_service(app, retry=RetryPolicy()) as jobs:
             try:
                 job = await jobs.submit(IDS[0], "token-jaccard", CONTEXT)
                 await asyncio.wait_for(entered.wait(), 3)
                 assert (await jobs.get_job(job.job_id)).status == "running"
                 source = app.repository.get(IDS[0])
-                # Снимок создан до добавления новой сдачи и обходится после него.
                 snapshot = app.repository.iter_by_assignment(source.assignment_id)
                 fresh = replace(
                     source,
@@ -184,7 +186,7 @@ def test_processing_error_is_a_successful_report():
         source = app.repository.get(IDS[0])
         invalid = replace(source, submission_id="synthetic-invalid", code="'''")
         app.submission_service.accept(invalid)
-        async with build_job_service(app) as jobs:
+        async with build_job_service(app, retry=RetryPolicy()) as jobs:
             job = await jobs.submit(invalid.submission_id, "token-jaccard", CONTEXT)
             assert (await get_finished(jobs, job)).status == "succeeded"
             report = await jobs.get_report(job.job_id)

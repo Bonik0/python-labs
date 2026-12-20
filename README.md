@@ -1,6 +1,6 @@
 # Лабораторные работы по Python
 
-ЛР1 принимает и анализирует сдачи из JSONL. ЛР2 ищет похожие решения одного задания. ЛР3 запускает анализ через FastAPI и хранит историю в PostgreSQL.
+ЛР1 принимает и анализирует сдачи из JSONL. ЛР2 ищет похожие решения одного задания. ЛР3 запускает анализ через FastAPI и хранит историю в PostgreSQL. ЛР4 добавляет повторы и восстановление заданий.
 
 ## Установка
 
@@ -52,7 +52,7 @@ print(report.review_required)
 ```
 
 
-## ЛР3
+## ЛР3 и ЛР4 · Backend
 
 Нужен Docker Compose. Перед первым запуском скопируйте [`.env.example`](.env.example) в `.env`. Задайте `POSTGRES_PASSWORD` и замените оба токена в `AUTH_TOKENS`. Для каждого значения отдельно выполните `openssl rand -hex 24`.
 
@@ -62,18 +62,23 @@ python -m alembic upgrade head
 python -m uvicorn school_lab.api.app:create_app --factory --workers 1
 ```
 
-В [Swagger UI](http://127.0.0.1:8000/docs) нажмите **Authorize** и введите токен студента.
+Дождитесь ответа 200 от `GET /health/ready` перед отправкой сдачи. В [Swagger UI](http://127.0.0.1:8000/docs) нажмите **Authorize** и введите токен студента.
 
 1. В `POST /submissions` отправьте первую строку [`data/submissions.jsonl`](data/submissions.jsonl).
 2. В `POST /submissions/sub-001/analysis` передайте `{"analyzer_id":"length","idempotency_key":"run-1"}`. Сохраните `job_id` из ответа.
 3. Проверьте статус через `GET /jobs/{job_id}`. Для отмены используйте `POST /jobs/{job_id}/cancel`.
 4. После `succeeded` получите отчёты через `GET /submissions/sub-001/reports`.
 
-Повтор запроса на анализ с теми же параметрами и ключом вернёт прежний `job_id`. После перезапуска незавершённые попытки получают ошибку `interrupted`. Для новой попытки смените `idempotency_key`.
+Повтор запроса на анализ с теми же параметрами и ключом вернёт прежний `job_id`. При перезапуске сервис восстанавливает очередь и повторяет прерванный анализ в пределах трёх попыток. Используйте один экземпляр API с `--workers 1`. При обновлении с ЛР3 выполните `python -m alembic upgrade head` перед запуском.
+
+```bash
+curl -i http://127.0.0.1:8000/health/live
+curl -i http://127.0.0.1:8000/health/ready
+```
 
 ## Проверки
 
-Для тестов PostgreSQL и HTTP раскомментируйте `TEST_DATABASE_URL` в `.env` и один раз подготовьте отдельную БД при запущенном PostgreSQL. Без этой переменной pytest пропустит интеграционные тесты ЛР3.
+Для тестов PostgreSQL и HTTP раскомментируйте `TEST_DATABASE_URL` в `.env` и один раз подготовьте отдельную БД при запущенном PostgreSQL. Без этой переменной pytest пропустит интеграционные тесты ЛР3 и ЛР4.
 
 ```bash
 docker compose exec postgres createdb -U school school_test
@@ -93,3 +98,4 @@ python -m ruff format --check cli scripts src tests
 - [ЛР1 — приём работ и расширяемые анализаторы](reports/lab-1.md)
 - [ЛР2 — анализ сходства, оценка и замеры](reports/lab-2.md)
 - [ЛР3 — конкурентная обработка и состояние системы](reports/lab-3.md)
+- [ЛР4 — отказы и восстановление](reports/lab-4.md)

@@ -46,3 +46,15 @@ class ReportRow(Base):
     report_id: Mapped[str] = mapped_column(primary_key=True)
     job_id: Mapped[str] = mapped_column(ForeignKey("analysis_jobs.job_id"), unique=True)
     payload: Mapped[dict]
+
+
+class AttemptRow(Base):
+    __tablename__ = "job_attempts"
+    job_id: Mapped[str] = mapped_column(
+        ForeignKey("analysis_jobs.job_id", ondelete="CASCADE"), primary_key=True
+    )
+    attempt_no: Mapped[int] = mapped_column(primary_key=True)
+    status: Mapped[str]
+    started_at: Mapped[datetime]
+    finished_at: Mapped[datetime | None]
+    error_code: Mapped[str | None]

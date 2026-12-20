@@ -1,4 +1,5 @@
 import asyncio
+import json
 from dataclasses import replace
 from threading import Event, Lock
 
@@ -8,6 +9,7 @@ from school_lab.analyzers import make_report
 from school_lab.application import build_application, build_job_service
 from school_lab.errors import ExecutorClosedError, QueueFullError
 from school_lab.jobs.repository import InMemoryJobRepository
+from school_lab.jobs.retry import RetryPolicy
 from school_lab.models import AIDeclaration, AnalysisContext, Assignment, Submission
 
 CONTEXT = AnalysisContext(Assignment("synthetic", "", ()))
@@ -50,7 +52,7 @@ class SlowAnalyzer:
             if submission.submission_id in self.blocked and not self.release.wait(5):
                 raise AssertionError("Тест не освободил анализатор")
             if submission.submission_id in self.failed:
-                raise TimeoutError("Исключение анализатора")
+                raise ValueError("Исключение анализатора")
             return make_report(
                 submission, context, self.analyzer_id, self.analyzer_version, ()
             )
@@ -59,13 +61,24 @@ class SlowAnalyzer:
                 self.active -= 1
 
 
-def setup_jobs(count, **limits):
+def setup_jobs(count, *, retry=None, **limits):
     app = build_application()
     for i in range(count):
         app.submission_service.accept(replace(SUBMISSION, submission_id=f"s{i}"))
     analyzer = SlowAnalyzer()
     app.analysis_service.registry.register("slow", lambda: analyzer)
-    return app, build_job_service(app, **limits), analyzer
+    jobs = build_job_service(app, retry=retry or RetryPolicy(), **limits)
+    return app, jobs, analyzer
+
+
+@pytest.mark.asyncio
+async def test_job_service_ready_only_inside_context():
+    _, jobs, _ = setup_jobs(1)
+    assert not jobs.ready
+    async with jobs as service:
+        assert service is jobs
+        assert service.ready
+    assert not jobs.ready
 
 
 async def wait_for_status(jobs, job, status):
@@ -81,7 +94,6 @@ def test_twenty_jobs_respect_concurrency_and_collect_errors():
         analyzer.blocked.update(("s0", "s1", "s2"))
         analyzer.failed.add("s3")
         async with jobs:
-            # Даём всем воркерам перейти к ожиданию до поступления пакета.
             await asyncio.sleep(0)
             try:
                 submitted = [
@@ -118,7 +130,6 @@ def test_executor_accepts_jobs_after_queue_empties():
             await asyncio.sleep(0)
             cancelled = await jobs.submit("s0", "slow", CONTEXT)
             await jobs.cancel(cancelled.job_id)
-            # Воркер просыпается по сигналу, но очередь уже пуста.
             await asyncio.sleep(0)
             for submission_id in ("s1", "s2"):
                 job = await jobs.submit(submission_id, "slow", CONTEXT)
@@ -148,6 +159,7 @@ def test_overflow_is_immediate_and_cancelling_queued_job_frees_space():
                 cancelled = await jobs.cancel(queued.job_id)
                 assert cancelled.status == "cancelled"
                 assert cancelled.started_at is None
+                assert await jobs._repository.attempts(queued.job_id) == []
                 assert await jobs.cancel(queued.job_id) == cancelled
                 replacement = await jobs.submit("s2", "slow", CONTEXT)
             finally:
@@ -183,12 +195,16 @@ def test_worker_holds_slot_until_sync_call_finishes(terminal):
             await wait_for_status(jobs, queued, "succeeded")
             assert await jobs.get_job(original.job_id) == finished
             assert await jobs.get_report(original.job_id) is None
+            (attempt,) = await jobs._repository.attempts(original.job_id)
+            assert attempt.status == terminal
+            assert attempt.error_code == finished.error_code
+            assert attempt.finished_at == finished.finished_at
         assert analyzer.peak == 1
 
     asyncio.run(scenario())
 
 
-def test_shutdown_cancels_jobs_and_waits_for_sync_call():
+def test_shutdown_preserves_jobs_and_waits_for_sync_call():
     async def scenario():
         _, jobs, analyzer = setup_jobs(2, concurrency_limit=1)
         analyzer.blocked.add("s0")
@@ -198,8 +214,9 @@ def test_shutdown_cancels_jobs_and_waits_for_sync_call():
         assert await asyncio.wait_for(analyzer.started.get(), 3) == "s0"
         closing = asyncio.create_task(jobs.__aexit__(None, None, None))
         try:
-            await wait_for_status(jobs, queued, "cancelled")
-            await wait_for_status(jobs, running, "cancelled")
+            await asyncio.sleep(0)
+            assert (await jobs.get_job(queued.job_id)).status == "queued"
+            assert (await jobs.get_job(running.job_id)).status == "running"
             with pytest.raises(ExecutorClosedError):
                 await jobs.submit("s1", "slow", CONTEXT)
             for _ in range(2):
@@ -217,55 +234,15 @@ def test_shutdown_cancels_jobs_and_waits_for_sync_call():
     asyncio.run(scenario())
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("failed_submission", ["s0", "s1"])
-async def test_shutdown_waits_even_if_cancellation_write_fails(
-    monkeypatch, failed_submission
-):
-    attempted = asyncio.Event()
-    update = InMemoryJobRepository.update
-
-    async def fail_cancellation(self, job):
-        if job.status == "cancelled" and job.submission_id == failed_submission:
-            attempted.set()
-            raise OSError("Не удалось сохранить отмену")
-        await update(self, job)
-
-    monkeypatch.setattr(InMemoryJobRepository, "update", fail_cancellation)
-    _, jobs, analyzer = setup_jobs(2, concurrency_limit=1)
-    analyzer.blocked.add("s0")
-    await jobs.__aenter__()
-    running = await jobs.submit("s0", "slow", CONTEXT)
-    queued = await jobs.submit("s1", "slow", CONTEXT)
-    await asyncio.wait_for(analyzer.started.get(), 3)
-    closing = asyncio.create_task(jobs.__aexit__(None, None, None))
-    try:
-        await asyncio.wait_for(attempted.wait(), 3)
-        assert not closing.done()
-        assert analyzer.active == 1
-    finally:
-        analyzer.release.set()
-    with pytest.raises(OSError, match="Не удалось сохранить отмену"):
-        await closing
-    assert analyzer.active == 0
-    assert await jobs.get_report(running.job_id) is None
-
-    async with jobs:
-        assert (await jobs.get_job(running.job_id)).error_code == "interrupted"
-        expected = "interrupted" if failed_submission == "s1" else "cancelled"
-        assert (await jobs.get_job(queued.job_id)).error_code == expected
-        fresh = await jobs.submit("s1", "slow", CONTEXT)
-        await wait_for_status(jobs, fresh, "succeeded")
-    assert analyzer.calls == ["s0", "s1"]
-
-
 @pytest.mark.parametrize(
     "parameter", ["concurrency_limit", "queue_limit", "timeout_seconds"]
 )
 @pytest.mark.parametrize("value", [0, -1])
 def test_nonpositive_limits(parameter, value):
     with pytest.raises(ValueError):
-        build_job_service(build_application(), **{parameter: value})
+        build_job_service(
+            build_application(), retry=RetryPolicy(), **{parameter: value}
+        )
 
 
 @pytest.mark.asyncio
@@ -308,7 +285,7 @@ async def test_key_retry_and_full_queue():
 async def test_worker_logs_failed_commit_before_shutdown(monkeypatch, caplog):
     commit_attempted = asyncio.Event()
 
-    async def complete(self, job, report):
+    async def complete(self, job_id, attempt_no, report):
         commit_attempted.set()
         raise RuntimeError("Не удалось сохранить отчёт")
 
@@ -321,5 +298,257 @@ async def test_worker_logs_failed_commit_before_shutdown(monkeypatch, caplog):
         assert "RuntimeError" in caplog.text
         assert (await jobs.get_job(job.job_id)).status == "running"
         assert await jobs.get_report(job.job_id) is None
-    assert caplog.text.count(job.job_id) == 1
+    errors = [
+        json.loads(record.getMessage())
+        for record in caplog.records
+        if record.name == "uvicorn.error.jobs" and "worker_error" in record.getMessage()
+    ]
+    assert len(errors) == 1
+    assert errors[0]["status"] == "running"
+    assert errors[0]["attempt_no"] == 1
     assert analyzer.active == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failures", [2, 3])
+async def test_transient_history_and_logs(failures, caplog, monkeypatch):
+    delays = []
+
+    async def pause(delay):
+        delays.append(delay)
+
+    monkeypatch.setattr("school_lab.jobs.retry.sleep", pause)
+    retry = RetryPolicy(jitter=lambda: 0.1)
+    _, jobs, analyzer = setup_jobs(1, retry=retry)
+    calls = 0
+    original = analyzer.analyze
+
+    def analyze(submission, context):
+        nonlocal calls
+        calls += 1
+        if calls <= failures:
+            raise ConnectionError("token-secret " + submission.code)
+        return original(submission, context)
+
+    analyzer.analyze = analyze
+    caplog.set_level("INFO", logger="uvicorn.error.jobs")
+    status = "succeeded" if failures == 2 else "failed"
+    async with jobs:
+        job = await jobs.submit("s0", "slow", CONTEXT, "private-key")
+        result = await wait_for_status(jobs, job, status)
+        assert result.error_code == (None if failures == 2 else "retry_exhausted")
+        assert calls == 3 and delays == [0.6, 1.1]
+        history = await jobs._repository.attempts(job.job_id)
+        assert [a.status for a in history] == ["failed", "failed", status]
+        summary = await jobs.summary()
+        assert summary["statuses"] == {status: 1} and summary["retries"] == 2
+        assert summary["total_ms"] >= summary["average_ms"] >= 0
+        assert len(await jobs.list_reports("s0")) == int(failures == 2)
+    assert all(
+        value not in caplog.text for value in ("private-key", "token-secret", "x = 1")
+    )
+    events = [
+        json.loads(r.message) for r in caplog.records if r.name == "uvicorn.error.jobs"
+    ]
+    assert [(e["event"], e["status"], e["attempt_no"]) for e in events] == [
+        ("queued", "queued", 0),
+        ("started", "running", 1),
+        ("retry", "queued", 1),
+        ("started", "running", 2),
+        ("retry", "queued", 2),
+        ("started", "running", 3),
+        ("completed" if status == "succeeded" else "finished", status, 3),
+    ]
+    for event in events:
+        assert event["correlation_id"] == event["job_id"] == job.job_id
+        assert {
+            "status",
+            "duration_ms",
+            "error_code",
+            "analyzer_version",
+        } <= event.keys()
+
+
+@pytest.mark.asyncio
+async def test_cancel_during_backoff(monkeypatch):
+    waiting = asyncio.Event()
+    release = asyncio.Event()
+
+    async def pause(delay):
+        waiting.set()
+        await release.wait()
+
+    monkeypatch.setattr("school_lab.jobs.retry.sleep", pause)
+    _, jobs, analyzer = setup_jobs(1)
+
+    def fail(*args):
+        raise TimeoutError
+
+    analyzer.analyze = fail
+    async with jobs:
+        job = await jobs.submit("s0", "slow", CONTEXT)
+        try:
+            await asyncio.wait_for(waiting.wait(), 2)
+            await jobs.cancel(job.job_id)
+        finally:
+            release.set()
+    async with jobs:
+        await jobs.recover_jobs((CONTEXT,))
+        assert (await jobs.get_job(job.job_id)).status == "cancelled"
+        assert len(await jobs._repository.attempts(job.job_id)) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("committed", [False, True])
+async def test_uncertain_commit_reuses_calculation(committed, monkeypatch):
+    monkeypatch.setattr("school_lab.jobs.retry.sleep", lambda _: asyncio.sleep(0))
+    _, jobs, analyzer = setup_jobs(1)
+    repo = jobs._repository
+    save = repo.complete
+    calls = []
+
+    async def complete(job_id, attempt_no, report):
+        calls.append(report.report_id)
+        if len(calls) == 1:
+            if committed:
+                await save(job_id, attempt_no, report)
+            raise ConnectionError
+        return await save(job_id, attempt_no, report)
+
+    repo.complete = complete
+    async with jobs:
+        job = await jobs.submit("s0", "slow", CONTEXT)
+        await wait_for_status(jobs, job, "succeeded")
+        async with asyncio.timeout(2):
+            while len(calls) < 2:
+                await asyncio.sleep(0)
+    assert analyzer.calls == ["s0"]
+    assert calls == [(await jobs.get_report(job.job_id)).report_id] * 2
+    assert len(await repo.attempts(job.job_id)) == 1
+
+
+@pytest.mark.asyncio
+async def test_restoring_backlog_and_exhausted_job():
+    _, jobs, analyzer = setup_jobs(4, concurrency_limit=1, queue_limit=1)
+    repo = jobs._repository
+    async with jobs:
+        first = await jobs.submit("s0", "slow", CONTEXT)
+        await wait_for_status(jobs, first, "succeeded")
+    from school_lab.hashing import submission_hash
+
+    for i in range(1, 4):
+        sid = f"s{i}"
+        queued = replace(
+            first,
+            job_id=sid,
+            idempotency_key=sid,
+            submission_id=sid,
+            submission_hash=submission_hash(replace(SUBMISSION, submission_id=sid)),
+        )
+        await repo.add(queued)
+    for i in range(3):
+        _, attempt = await repo.start_attempt(queued.job_id)
+        if i < 2:
+            await repo.requeue(
+                queued.job_id, attempt.attempt_no, "dependency_unavailable"
+            )
+    async with jobs:
+        await jobs.recover_jobs((CONTEXT,))
+        for sid in ("s1", "s2"):
+            await wait_for_status(jobs, await jobs.get_job(sid), "succeeded")
+        assert (await jobs.get_job("s3")).error_code == "retry_exhausted"
+        assert len(await repo.attempts("s3")) == 3
+    assert analyzer.calls == ["s0", "s1", "s2"]
+
+
+@pytest.mark.asyncio
+async def test_recovery_uses_only_contexts_supplied_at_startup():
+    _, jobs, analyzer = setup_jobs(1)
+    async with jobs:
+        first = await jobs.submit("s0", "slow", CONTEXT)
+        await wait_for_status(jobs, first, "succeeded")
+
+    queued = replace(first, job_id="pending", idempotency_key="pending")
+    await jobs._repository.add(queued)
+    with pytest.raises(ExecutorClosedError):
+        await jobs.recover_jobs((CONTEXT,))
+
+    async with jobs:
+        assert (await jobs.get_job(queued.job_id)).status == "queued"
+        await jobs.recover_jobs(())
+        failed = await jobs.get_job(queued.job_id)
+        assert failed.status == "failed"
+        assert failed.error_code == "context_mismatch"
+        assert await jobs._repository.attempts(queued.job_id) == []
+    assert analyzer.calls == ["s0"]
+
+
+@pytest.mark.asyncio
+async def test_recovery_skips_changed_submission_and_runs_valid_job():
+    _, jobs, analyzer = setup_jobs(1, retry=RetryPolicy(max_attempts=1))
+    async with jobs:
+        original = await jobs.submit("s0", "slow", CONTEXT)
+        await wait_for_status(jobs, original, "succeeded")
+
+    repo = jobs._repository
+    changed = replace(
+        original, job_id="changed", idempotency_key="changed", submission_hash="old"
+    )
+    valid = replace(original, job_id="valid", idempotency_key="valid")
+    await repo.add(changed)
+    await repo.start_attempt(changed.job_id)
+    await repo.add(valid)
+
+    async with jobs:
+        await jobs.recover_jobs((CONTEXT,))
+        await wait_for_status(jobs, valid, "succeeded")
+        failed = await jobs.get_job(changed.job_id)
+        assert failed.status == "failed"
+        assert failed.error_code == "context_mismatch"
+        (attempt,) = await repo.attempts(changed.job_id)
+        assert attempt.status == "failed"
+        assert attempt.error_code == "context_mismatch"
+        assert await jobs.get_report(changed.job_id) is None
+    assert analyzer.calls == ["s0", "s0"]
+
+
+@pytest.mark.asyncio
+async def test_recovery_retries_without_starting_partial_backlog(monkeypatch, caplog):
+    _, jobs, analyzer = setup_jobs(1, concurrency_limit=1, queue_limit=1)
+    repo = jobs._repository
+    async with jobs:
+        original = await jobs.submit("s0", "slow", CONTEXT)
+        await wait_for_status(jobs, original, "succeeded")
+
+    for jid in ("first", "second"):
+        await repo.add(replace(original, job_id=jid, idempotency_key=jid))
+    await repo.start_attempt("first")
+    attempts = repo.attempts
+
+    async def unavailable_on_second(job_id):
+        if job_id == "second":
+            raise ConnectionError
+        return await attempts(job_id)
+
+    caplog.set_level("INFO", logger="uvicorn.error.jobs")
+    async with jobs:
+        with monkeypatch.context() as patch:
+            patch.setattr(repo, "attempts", unavailable_on_second)
+            with pytest.raises(ConnectionError):
+                await jobs.recover_jobs((CONTEXT,))
+        assert (await attempts("first"))[0].error_code == "interrupted"
+        assert not await attempts("second")
+        await jobs.recover_jobs((CONTEXT,))
+        for jid in ("first", "second"):
+            await wait_for_status(jobs, await jobs.get_job(jid), "succeeded")
+
+    events = [
+        json.loads(r.message) for r in caplog.records if r.name == "uvicorn.error.jobs"
+    ]
+    assert [e["job_id"] for e in events if e["event"] == "recovered"] == [
+        "first",
+        "second",
+    ]
+    assert [a.status for a in await attempts("first")] == ["failed", "succeeded"]
+    assert [a.status for a in await attempts("second")] == ["succeeded"]
+    assert analyzer.calls == ["s0", "s0", "s0"]

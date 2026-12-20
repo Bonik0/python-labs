@@ -1,8 +1,11 @@
+import logging
 from dataclasses import dataclass
 
 from school_lab.analyzers import AnalyzerRegistry, LengthAnalyzer, TemplateAnalyzer
 from school_lab.jobs.executor import JobExecutor
+from school_lab.jobs.logger import JobLogger
 from school_lab.jobs.repository import InMemoryJobRepository
+from school_lab.jobs.retry import RetryPolicy
 from school_lab.jobs.service import JobService
 from school_lab.repositories import (
     AsyncInMemorySubmissionRepository,
@@ -98,6 +101,7 @@ def build_analysis_service(repository: SubmissionRepository) -> AnalysisService:
 def build_job_service(
     app: Application,
     *,
+    retry: RetryPolicy,
     concurrency_limit: int = 3,
     queue_limit: int = 20,
     timeout_seconds: float = 30.0,
@@ -106,10 +110,11 @@ def build_job_service(
     executor = JobExecutor(
         repository,
         app.analysis_service,
+        logger=JobLogger(logging.getLogger("uvicorn.error.jobs")),
+        retry=retry,
         concurrency_limit=concurrency_limit,
         queue_limit=queue_limit,
         timeout_seconds=timeout_seconds,
     )
-    return JobService(
-        AsyncInMemorySubmissionRepository(app.repository), repository, executor
-    )
+    submissions = AsyncInMemorySubmissionRepository(app.repository)
+    return JobService(submissions, repository, executor)

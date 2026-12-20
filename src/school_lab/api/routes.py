@@ -1,25 +1,29 @@
 from fastapi import APIRouter, HTTPException, Request, Response
 
-from school_lab.api.auth import Principal, User
+from school_lab.api.auth import User
 from school_lab.api.schemas import (
     AnalysisRequest,
     JobResponse,
     Receipt,
     SubmissionRequest,
 )
+from school_lab.api.utils import accessible, is_ready, require_jobs_ready
 from school_lab.jobs.models import AnalysisJob
-from school_lab.models import AnalysisContext, AnalysisReport, Submission
+from school_lab.models import AnalysisContext, AnalysisReport
 
 router = APIRouter()
 
 
-async def accessible(
-    request: Request, user: Principal, submission_id: str
-) -> Submission:
-    submission = await request.app.state.submissions.repository.get(submission_id)
-    if submission is None or not user.can_read(submission):
-        raise HTTPException(404)
-    return submission
+@router.get("/health/live")
+async def live():
+    return {"status": "live"}
+
+
+@router.get("/health/ready")
+async def ready(request: Request):
+    if not await is_ready(request.app.state):
+        raise HTTPException(503, "unavailable")
+    return {"status": "ready"}
 
 
 @router.post(
@@ -45,6 +49,7 @@ async def accept(
 async def analyze(
     id: str, request: Request, user: User, body: AnalysisRequest
 ) -> AnalysisJob:
+    require_jobs_ready(request)
     submission = await accessible(request, user, id)
     assignment = request.app.state.assignments.get(submission.assignment_id)
     if assignment is None:
@@ -63,6 +68,7 @@ async def status(id: str, request: Request, user: User) -> AnalysisJob:
 
 @router.post("/jobs/{id}/cancel", response_model=JobResponse)
 async def cancel(id: str, request: Request, user: User) -> AnalysisJob:
+    require_jobs_ready(request)
     await status(id, request, user)
     return await request.app.state.jobs.cancel(id)
 

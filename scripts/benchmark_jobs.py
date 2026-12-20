@@ -14,6 +14,7 @@ from time import perf_counter, sleep
 from school_lab.application import build_application, build_job_service
 from school_lab.assignments import load_assignments
 from school_lab.backend import import_source
+from school_lab.jobs.retry import RetryPolicy
 from school_lab.models import AnalysisContext
 from school_lab.services import AnalysisService
 from school_lab.sources import JSONLSource
@@ -108,7 +109,9 @@ class MeasuredAnalysisService(AnalysisService):
 
 
 async def run_through_service(app, ids, analyzer_id, context):
-    async with build_job_service(app, concurrency_limit=WORKERS) as service:
+    async with build_job_service(
+        app, retry=RetryPolicy(), concurrency_limit=WORKERS
+    ) as service:
         pending = {
             (
                 await service.submit(

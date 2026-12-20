@@ -33,7 +33,6 @@ def test_undefined():
 
 def test_threshold_and_tie():
     assert choose_threshold([(True, 0.7), (False, 0.5), (True, 0.9)]) == 0.7
-    # F1 = 2/3 both at 0.9 and 0.3.
     assert (
         choose_threshold([(True, 0.9), (False, 0.6), (False, 0.5), (True, 0.3)]) == 0.9
     )

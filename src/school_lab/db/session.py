@@ -1,7 +1,14 @@
+import asyncio
 import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from sqlalchemy import URL, create_engine, make_url
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import (
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 from sqlalchemy.orm import Session, sessionmaker
 
 SessionFactory = async_sessionmaker[AsyncSession]
@@ -20,7 +27,7 @@ def database_url() -> str | URL:
 
 
 def connect(url: str | URL):
-    engine = create_async_engine(url, hide_parameters=True)
+    engine = create_async_engine(url, hide_parameters=True, connect_args={"timeout": 3})
     return engine, async_sessionmaker(engine, expire_on_commit=False)
 
 
@@ -28,3 +35,18 @@ def connect_sync(url: str | URL):
     sync_url = make_url(url).set(drivername="postgresql+psycopg")
     engine = create_engine(sync_url, hide_parameters=True)
     return engine, sessionmaker(engine)
+
+
+@asynccontextmanager
+async def database_sessions(
+    url: str | URL,
+) -> AsyncIterator[tuple[SessionFactory, SyncSessionFactory]]:
+    engine, sessions = connect(url)
+    try:
+        sync_engine, sync_sessions = connect_sync(url)
+        try:
+            yield sessions, sync_sessions
+        finally:
+            await asyncio.to_thread(sync_engine.dispose)
+    finally:
+        await engine.dispose()

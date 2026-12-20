@@ -31,3 +31,7 @@ class ExecutorClosedError(Exception):
 
 class IdempotencyConflict(Exception):
     """Ключ уже использован для другого запроса."""
+
+
+class InvalidJobTransition(ValueError):
+    """Операция несовместима с состоянием задания или номером попытки."""
