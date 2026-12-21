@@ -13,10 +13,11 @@ from school_lab.jobs.repository import PostgresJobRepository
 from school_lab.jobs.retry import RetryPolicy
 from school_lab.jobs.service import JobService
 from school_lab.repositories import (
+    PostgresDecisionRepository,
     PostgresSubmissionRepository,
     SyncPostgresSubmissionRepository,
 )
-from school_lab.services import AsyncSubmissionService
+from school_lab.services import AsyncSubmissionService, DecisionService
 
 
 def load_tokens() -> dict[str, Principal]:
@@ -36,7 +37,7 @@ def build_services(
     concurrency_limit: int,
     queue_limit: int,
     timeout_seconds: float,
-) -> tuple[AsyncSubmissionService, JobService]:
+) -> tuple[AsyncSubmissionService, JobService, DecisionService]:
     submissions = PostgresSubmissionRepository(sessions)
     repository = PostgresJobRepository(sessions)
     analysis = build_analysis_service(SyncPostgresSubmissionRepository(sync_sessions))
@@ -49,6 +50,8 @@ def build_services(
         queue_limit=queue_limit,
         timeout_seconds=timeout_seconds,
     )
-    return AsyncSubmissionService(submissions), JobService(
-        submissions, repository, executor
+    return (
+        AsyncSubmissionService(submissions),
+        JobService(submissions, repository, executor),
+        DecisionService(PostgresDecisionRepository(sessions)),
     )

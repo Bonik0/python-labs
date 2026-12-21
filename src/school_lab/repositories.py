@@ -2,16 +2,22 @@ from collections.abc import Iterator
 from threading import Lock
 from typing import Protocol
 
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.sql.dml import ReturningInsert
 
-from school_lab.db.models import SubmissionRow
+from school_lab.db.models import DecisionRow, JobRow, ReportRow, SubmissionRow
 from school_lab.db.session import SessionFactory, SyncSessionFactory
 from school_lab.hashing import submission_hash
-from school_lab.models import Submission, SubmissionPayload
+from school_lab.models import (
+    Submission,
+    SubmissionPayload,
+    TeacherDecision,
+    TeacherDecisionRecord,
+)
 
 
-def _assignment_payloads(assignment_id: str):
+def _assignment_payloads(assignment_id: str) -> Select[tuple[dict]]:
     return (
         select(SubmissionRow.payload)
         .where(SubmissionRow.assignment_id == assignment_id)
@@ -19,7 +25,7 @@ def _assignment_payloads(assignment_id: str):
     )
 
 
-def _insert_submission(submission: Submission):
+def _insert_submission(submission: Submission) -> ReturningInsert[tuple[str]]:
     return (
         insert(SubmissionRow)
         .values(
@@ -46,6 +52,14 @@ class AsyncSubmissionRepository(Protocol):
     async def get(self, submission_id: str) -> Submission | None: ...
     async def add_if_absent(self, submission: Submission) -> Submission | None: ...
     async def list_by_assignment(self, assignment_id: str) -> list[Submission]: ...
+
+
+class DecisionRepository(Protocol):
+    async def report_submission_id(self, report_id: str) -> str | None: ...
+
+    async def add(self, decision: TeacherDecision) -> TeacherDecision: ...
+
+    async def list_by_report(self, report_id: str) -> list[TeacherDecision]: ...
 
 
 class InMemorySubmissionRepository:
@@ -159,3 +173,33 @@ class SyncPostgresSubmissionRepository:
 
             previous = session.get(SubmissionRow, submission.submission_id)
             return SubmissionPayload.model_validate(previous.payload).to_domain()
+
+
+class PostgresDecisionRepository:
+    def __init__(self, sessions: SessionFactory) -> None:
+        self.sessions = sessions
+
+    async def report_submission_id(self, report_id: str) -> str | None:
+        async with self.sessions() as session:
+            return await session.scalar(
+                select(JobRow.submission_id)
+                .join(ReportRow)
+                .where(ReportRow.report_id == report_id)
+            )
+
+    async def add(self, decision: TeacherDecision) -> TeacherDecision:
+        record = TeacherDecisionRecord.model_validate(decision)
+        async with self.sessions.begin() as session:
+            session.add(DecisionRow(**record.model_dump()))
+        return decision
+
+    async def list_by_report(self, report_id: str) -> list[TeacherDecision]:
+        async with self.sessions() as session:
+            rows = await session.scalars(
+                select(DecisionRow)
+                .where(DecisionRow.report_id == report_id)
+                .order_by(DecisionRow.created_at, DecisionRow.decision_id)
+            )
+            return [
+                TeacherDecisionRecord.model_validate(row).to_domain() for row in rows
+            ]

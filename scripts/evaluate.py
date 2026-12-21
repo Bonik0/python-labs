@@ -3,6 +3,7 @@
 import json
 import platform
 import sys
+from collections.abc import Iterator
 from dataclasses import asdict, replace
 from pathlib import Path
 
@@ -17,6 +18,8 @@ from school_lab.similarity.evaluation import (
     classify,
     metrics,
 )
+from school_lab.similarity.models import PairReport
+from school_lab.similarity.service import SimilarityService
 from school_lab.sources import InMemorySource
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,13 +30,17 @@ CTX = AnalysisContext(
 )
 
 
-def read(name):
+Pair = tuple[str, str]
+Labels = dict[Pair, dict]
+
+
+def read(name: str) -> Iterator[dict]:
     with (DATA / name).open(encoding="utf8") as file:
         for line in file:
             yield json.loads(line)
 
 
-def load(split):
+def load(split: dict) -> tuple[dict[str, list[dict]], dict[str, Labels]]:
     """Проверки происхождения и состава корпуса находятся в tests/test_corpus.py."""
     groups = {}
     for part in ("validation", "test", "functional_only"):
@@ -61,7 +68,9 @@ def load(split):
     return docs, labels
 
 
-def prepare(rows, method, threshold):
+def prepare(
+    rows: list[dict], method: str, threshold: float | None
+) -> SimilarityService:
     app = build_application(method, threshold)
     summary = import_source(InMemorySource(rows), app.submission_service)
     if summary.errors or summary.duplicate:
@@ -71,14 +80,14 @@ def prepare(rows, method, threshold):
     return service
 
 
-def scan(service):
+def scan(service: SimilarityService) -> dict[Pair, PairReport]:
     return {
         tuple(sorted((p.left_submission_id, p.right_submission_id))): p
         for p in service.compare_assignment(CTX)
     }
 
 
-def index_metadata(service, context):
+def index_metadata(service: SimilarityService, context: AnalysisContext) -> dict:
     assignment_id = context.assignment.assignment_id
     items = service.repository.iter_by_assignment(assignment_id)
     postings = service.search.postings
@@ -94,7 +103,13 @@ def index_metadata(service, context):
     return {**metadata, "version": stable_hash(metadata)}
 
 
-def evaluate(rows, labels, name, threshold, predictions):
+def evaluate(
+    rows: list[dict],
+    labels: Labels,
+    name: str,
+    threshold: float,
+    predictions: list[dict],
+) -> dict:
     full = prepare(rows, "full", threshold)
     baseline = scan(full)
     relevant = {k for k, p in baseline.items() if p.review_required}
@@ -137,7 +152,7 @@ def evaluate(rows, labels, name, threshold, predictions):
     return results
 
 
-def diagnostics(base, threshold):
+def diagnostics(base: dict, threshold: float) -> dict:
     """Примеры для защиты вне наборов настройки и оценки."""
     template = (
         "from typing import Iterable\n"
@@ -176,7 +191,7 @@ def diagnostics(base, threshold):
     return {"sources": examples, "cases": cases}
 
 
-def main():
+def main() -> None:
     split = json.loads((DATA / "split.json").read_text(encoding="utf8"))
     docs, labels = load(split)
     run = {

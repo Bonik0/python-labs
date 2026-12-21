@@ -18,7 +18,7 @@ class SimilarityConfig:
     template_policy: str = "exact-block-windows-v1"
     evidence_limit: int = 3
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if self.n < 1:
             raise ValueError("Размер окна должен быть положительным")
         if self.evidence_limit < 0:

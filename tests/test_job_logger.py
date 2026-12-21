@@ -35,5 +35,6 @@ def test_job_logger_uses_supplied_logger_and_attempt_number(caplog):
         "status": "succeeded",
         "duration_ms": 123.45,
         "error_code": None,
+        "analyzer_id": "length",
         "analyzer_version": "1",
     }

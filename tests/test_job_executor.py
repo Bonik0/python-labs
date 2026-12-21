@@ -552,3 +552,29 @@ async def test_recovery_retries_without_starting_partial_backlog(monkeypatch, ca
     assert [a.status for a in await attempts("first")] == ["failed", "succeeded"]
     assert [a.status for a in await attempts("second")] == ["succeeded"]
     assert analyzer.calls == ["s0", "s0", "s0"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["failed", "timed_out"])
+async def test_analyzer_id_on_unsuccessful_attempt(status, caplog):
+    _, jobs, analyzer = setup_jobs(
+        1, timeout_seconds=0.05 if status == "timed_out" else 3
+    )
+    caplog.set_level("INFO", logger="uvicorn.error.jobs")
+    if status == "failed":
+        analyzer.failed.add("s0")
+    else:
+        analyzer.blocked.add("s0")
+    async with jobs:
+        try:
+            job = await jobs.submit("s0", "slow", CONTEXT)
+            await wait_for_status(jobs, job, status)
+        finally:
+            analyzer.release.set()
+    events = [
+        json.loads(r.message) for r in caplog.records if r.name == "uvicorn.error.jobs"
+    ]
+    assert [e["event"] for e in events] == ["queued", "started", "finished"]
+    assert all(
+        e["analyzer_id"] == "slow" and e["analyzer_version"] is None for e in events
+    )

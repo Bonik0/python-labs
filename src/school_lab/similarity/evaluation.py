@@ -45,7 +45,7 @@ def choose_threshold(rows: Iterable[Row]) -> float:
     data = list(rows)
     thresholds = {0.0, 1.000001} | {score for _, score in data if score is not None}
 
-    def rank(t):
+    def rank(t: float) -> tuple[float, float]:
         f1 = metrics(data, t)["f1"]
         return (-1 if f1 is None else f1, t)
 

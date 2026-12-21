@@ -15,7 +15,7 @@ from test_job_executor import SlowAnalyzer
 
 from school_lab.api.app import create_app
 from school_lab.api.auth import Principal
-from school_lab.db.models import JobRow, ReportRow, SubmissionRow
+from school_lab.db.models import DecisionRow, JobRow, ReportRow, SubmissionRow
 from school_lab.db.session import connect, connect_sync
 from school_lab.dto import SubmissionInput
 from school_lab.errors import SubmissionError
@@ -51,6 +51,10 @@ async def sample(payload):
         async with sessions.begin() as session:
             ids = [sid, sid + "-other"]
             jobs = select(JobRow.job_id).where(JobRow.submission_id.in_(ids))
+            reports = select(ReportRow.report_id).where(ReportRow.job_id.in_(jobs))
+            await session.execute(
+                delete(DecisionRow).where(DecisionRow.report_id.in_(reports))
+            )
             await session.execute(delete(ReportRow).where(ReportRow.job_id.in_(jobs)))
             await session.execute(delete(JobRow).where(JobRow.submission_id.in_(ids)))
             await session.execute(
@@ -108,9 +112,10 @@ async def test_storage_rollback_and_recovery(sample):
     ).to_domain()
     sid = item.submission_id
     try:
+        assert await service.get(sid) is None
         receipt = await service.accept(item)
         assert receipt.status == "accepted"
-        assert await repo.get(sid) == item
+        assert await service.get(sid) == item
         assert (await service.accept(item)).status == "duplicate"
         with pytest.raises(SubmissionError):
             await service.accept(replace(item, code="changed"))
@@ -523,3 +528,83 @@ async def test_shutdown_handles_unavailable_database(monkeypatch, caplog):
     assert "summary_failed" in caplog.text
     assert "ConnectionError" in caplog.text
     assert "private-detail" not in caplog.text
+
+
+async def test_decision_history(sample):
+    sid = sample["submission_id"]
+    async with client() as api:
+        api.headers.update(headers("a"))
+        assert (await api.post("/submissions", json=sample)).status_code == 201
+        job = await api.post(
+            f"/submissions/{sid}/analysis",
+            json={"analyzer_id": "template", "idempotency_key": sid},
+        )
+        await wait_success(api, "/jobs/" + job.json()["job_id"])
+        report = (await api.get(f"/submissions/{sid}/reports")).json()[0]
+        path = f"/reports/{report['report_id']}/decisions"
+        api.headers.pop("Authorization")
+        for token in ("a", "t"):
+            response = await api.get(path, headers=headers(token))
+            assert response.status_code == 200 and response.json() == []
+        body = {"outcome": "no_issue"}
+        for auth, read, write in [
+            ({}, 401, 401),
+            (headers("invalid"), 401, 401),
+            (headers("a"), 200, 403),
+            (headers("b"), 404, 403),
+            (headers("u"), 404, 404),
+        ]:
+            assert (await api.get(path, headers=auth)).status_code == read
+            assert (await api.post(path, headers=auth, json=body)).status_code == write
+        api.headers.update(headers("t"))
+        missing = f"/reports/{uuid4()}/decisions"
+        assert (await api.get(missing)).status_code == 404
+        assert (await api.post(missing, json=body)).status_code == 404
+        violation = {"outcome": "policy_violation"}
+        for invalid in [
+            {"outcome": "other"},
+            dict(body, teacher_id="other"),
+            violation,
+            *(dict(violation, rationale=value) for value in (None, "", " \t\n")),
+        ]:
+            assert (await api.post(path, json=invalid)).status_code == 422
+        records = []
+        for outcome, rationale in [
+            ("needs_clarification", "Поясните цикл"),
+            ("no_issue", "Пояснение принято"),
+        ]:
+            result = await api.post(
+                path, json={"outcome": outcome, "rationale": rationale}
+            )
+            assert result.status_code == 201
+            row = result.json()
+            assert (
+                row["teacher_id"] == "teacher"
+                and row["report_id"] == report["report_id"]
+            )
+            assert row["outcome"] == outcome and row["rationale"] == rationale
+            assert row["created_at"] and row["decision_id"]
+            records.append(row)
+        assert records[0]["decision_id"] != records[1]["decision_id"]
+        assert records[0]["created_at"] <= records[1]["created_at"]
+        await check_history(api, path, records)
+    async with client() as api:
+        await check_history(api, path, records)
+        result = await api.post(
+            path,
+            headers=headers("t"),
+            json=dict(violation, rationale="Нарушен пункт 1"),
+        )
+        assert result.status_code == 201
+        assert result.json()["outcome"] == "policy_violation"
+        assert (
+            await api.post(path, headers=headers("t"), json=body)
+        ).status_code == 201
+
+
+async def check_history(api, path, records):
+    assert (await api.get(path, headers=headers("t"))).json() == records
+    assert (await api.get(path, headers=headers("a"))).json() == [
+        {key: value for key, value in row.items() if key != "teacher_id"}
+        for row in records
+    ]

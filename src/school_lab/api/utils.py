@@ -41,10 +41,19 @@ def require_jobs_ready(request: Request) -> None:
 async def accessible(
     request: Request, user: Principal, submission_id: str
 ) -> Submission:
-    submission = await request.app.state.submissions.repository.get(submission_id)
+    submission = await request.app.state.submissions.get(submission_id)
     if submission is None or not user.can_read(submission):
         raise HTTPException(404)
     return submission
+
+
+async def accessible_decisions(
+    request: Request, user: Principal, report_id: str
+) -> None:
+    submission_id = await request.app.state.decisions.report_submission_id(report_id)
+    if submission_id is None:
+        raise HTTPException(404)
+    await accessible(request, user, submission_id)
 
 
 async def recover(app: FastAPI, logger: logging.Logger, retry: RetryPolicy) -> None:

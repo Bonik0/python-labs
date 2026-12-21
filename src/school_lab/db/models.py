@@ -58,3 +58,15 @@ class AttemptRow(Base):
     started_at: Mapped[datetime]
     finished_at: Mapped[datetime | None]
     error_code: Mapped[str | None]
+
+
+class DecisionRow(Base):
+    __tablename__ = "teacher_decisions"
+    decision_id: Mapped[str] = mapped_column(primary_key=True)
+    report_id: Mapped[str] = mapped_column(
+        ForeignKey("analysis_reports.report_id"), index=True
+    )
+    teacher_id: Mapped[str]
+    outcome: Mapped[str]
+    rationale: Mapped[str | None]
+    created_at: Mapped[datetime]

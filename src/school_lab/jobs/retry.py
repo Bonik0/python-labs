@@ -9,7 +9,7 @@ class RetryPolicy:
     max_attempts: int = 3
     jitter: Callable[[], float] = lambda: random.uniform(0, 0.2)
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if self.max_attempts < 1:
             raise ValueError("Требуется хотя бы одна попытка")
 

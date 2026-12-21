@@ -9,6 +9,10 @@ class SubmissionError(Exception):
         return {"code": self.code, "field": self.field, "message": self.message}
 
 
+class InvalidDecisionError(ValueError):
+    """Решение преподавателя нарушает правила ручного разбора."""
+
+
 class AnalysisFailure(Exception):
     """Анализ завершился ошибкой или нарушил контракт."""
 

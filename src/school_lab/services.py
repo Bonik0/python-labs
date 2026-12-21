@@ -1,9 +1,17 @@
 from school_lab.analyzers import AnalyzerRegistry, validate_report
-from school_lab.errors import AnalysisFailure, SubmissionError
+from school_lab.errors import AnalysisFailure, InvalidDecisionError, SubmissionError
 from school_lab.hashing import submission_hash
-from school_lab.models import Acceptance, AnalysisContext, AnalysisReport, Submission
+from school_lab.models import (
+    Acceptance,
+    AnalysisContext,
+    AnalysisReport,
+    DecisionOutcome,
+    Submission,
+    TeacherDecision,
+)
 from school_lab.repositories import (
     AsyncSubmissionRepository,
+    DecisionRepository,
     SubmissionRepository,
 )
 
@@ -29,10 +37,13 @@ class SubmissionService:
 
 class AsyncSubmissionService:
     def __init__(self, repository: AsyncSubmissionRepository) -> None:
-        self.repository = repository
+        self._repository = repository
+
+    async def get(self, submission_id: str) -> Submission | None:
+        return await self._repository.get(submission_id)
 
     async def accept(self, submission: Submission) -> Acceptance:
-        return acceptance(submission, await self.repository.add_if_absent(submission))
+        return acceptance(submission, await self._repository.add_if_absent(submission))
 
 
 class AnalysisService:
@@ -72,3 +83,31 @@ class AnalysisService:
         ):
             raise AnalysisFailure("Отчёт не соответствует вызванному анализатору")
         return report
+
+
+class DecisionService:
+    def __init__(self, repository: DecisionRepository) -> None:
+        self._repository = repository
+
+    async def create(
+        self,
+        report_id: str,
+        teacher_id: str,
+        outcome: DecisionOutcome,
+        rationale: str | None = None,
+    ) -> TeacherDecision:
+        if outcome == "policy_violation" and not (rationale or "").strip():
+            raise InvalidDecisionError("Для нарушения требуется обоснование")
+        decision = TeacherDecision(
+            report_id=report_id,
+            teacher_id=teacher_id,
+            outcome=outcome,
+            rationale=rationale,
+        )
+        return await self._repository.add(decision)
+
+    async def list_by_report(self, report_id: str) -> list[TeacherDecision]:
+        return await self._repository.list_by_report(report_id)
+
+    async def report_submission_id(self, report_id: str) -> str | None:
+        return await self._repository.report_submission_id(report_id)

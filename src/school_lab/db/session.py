@@ -3,8 +3,9 @@ import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from sqlalchemy import URL, create_engine, make_url
+from sqlalchemy import URL, Engine, create_engine, make_url
 from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
     AsyncSession,
     async_sessionmaker,
     create_async_engine,
@@ -20,18 +21,18 @@ def database_url() -> str | URL:
         "postgresql+asyncpg",
         username="school",
         password=os.environ["POSTGRES_PASSWORD"],
-        host="127.0.0.1",
-        port=55432,
+        host=os.getenv("POSTGRES_HOST", "127.0.0.1"),
+        port=int(os.getenv("POSTGRES_PORT", "55432")),
         database="school",
     )
 
 
-def connect(url: str | URL):
+def connect(url: str | URL) -> tuple[AsyncEngine, SessionFactory]:
     engine = create_async_engine(url, hide_parameters=True, connect_args={"timeout": 3})
     return engine, async_sessionmaker(engine, expire_on_commit=False)
 
 
-def connect_sync(url: str | URL):
+def connect_sync(url: str | URL) -> tuple[Engine, SyncSessionFactory]:
     sync_url = make_url(url).set(drivername="postgresql+psycopg")
     engine = create_engine(sync_url, hide_parameters=True)
     return engine, sessionmaker(engine)

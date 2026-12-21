@@ -1,9 +1,11 @@
+from datetime import datetime
 from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from school_lab.dto import NonemptyText, SubmissionInput
 from school_lab.jobs.models import JobStatus
+from school_lab.models import DecisionOutcome
 
 RequestIdentifier = Annotated[NonemptyText, Field(max_length=255)]
 
@@ -58,3 +60,29 @@ class JobResponse(BaseModel):
     started_at: str | None
     finished_at: str | None
     error_code: str | None
+
+
+class DecisionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    outcome: DecisionOutcome
+    rationale: str | None = None
+
+    @model_validator(mode="after")
+    def check_rationale(self) -> Self:
+        text = self.rationale or ""
+        if "\x00" in text:
+            raise ValueError("Недопустимый нулевой символ")
+        return self
+
+
+class StudentDecisionResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    decision_id: str
+    report_id: str
+    outcome: DecisionOutcome
+    rationale: str | None
+    created_at: datetime
+
+
+class TeacherDecisionResponse(StudentDecisionResponse):
+    teacher_id: str

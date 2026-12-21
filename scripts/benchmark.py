@@ -14,6 +14,7 @@ from time import perf_counter
 from school_lab.application import build_application
 from school_lab.backend import import_source
 from school_lab.models import AnalysisContext, Assignment
+from school_lab.similarity.service import SimilarityService
 from school_lab.sources import JSONLSource
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,7 +26,11 @@ LINES = (4, 6, 8, 10)
 CTX = AnalysisContext(Assignment("assignment-01", "from typing import Iterable\n", ()))
 
 
-def generate(path, size):
+Pairs = set[tuple[str, str]]
+Measurements = dict[str, float]
+
+
+def generate(path: Path, size: int) -> list[str]:
     with (ROOT / "data/lab2/submissions.jsonl").open() as source:
         base = json.loads(next(source))
     with path.open("w", encoding="utf8") as out:
@@ -45,7 +50,7 @@ def generate(path, size):
     return [f"s{i}" for i in random.Random(SEED).sample(range(size), QUERIES)]
 
 
-def prepare(path, method):
+def prepare(path: Path, method: str) -> SimilarityService:
     app = build_application(method)
     summary = import_source(JSONLSource(path), app.submission_service)
     if summary.errors:
@@ -54,7 +59,7 @@ def prepare(path, method):
     return app.similarity_service
 
 
-def run_once(path, method, queries):
+def run_once(path: Path, method: str, queries: list[str]) -> tuple[Measurements, Pairs]:
     gc.collect()
     start = perf_counter()
     service = prepare(path, method)
@@ -73,20 +78,25 @@ def run_once(path, method, queries):
     gc.collect()
     tracemalloc.start()
     try:
-        prepare(path, method)
-        peak = tracemalloc.get_traced_memory()[1]
+        traced = prepare(path, method)
+        prepare_peak = tracemalloc.get_traced_memory()[1]
+        traced_hits = [traced.top_k(q, CTX, K) for q in queries]
+        total_peak = tracemalloc.get_traced_memory()[1]
     finally:
         tracemalloc.stop()
+    if traced_hits != hits:
+        raise RuntimeError("Результаты поиска при измерении памяти изменились")
 
     return {
         "prepare_ms": (prepared - start) * 1000,
         "top5_ms": (end - prepared) * 1000,
-        "peak_mib": peak / 2**20,
+        "prepare_peak_mib": prepare_peak / 2**20,
+        "total_peak_mib": total_peak / 2**20,
         "comparisons": comparisons,
     }, pairs
 
 
-def measure(path, method, queries):
+def measure(path: Path, method: str, queries: list[str]) -> tuple[dict, Pairs]:
     runs = []
     for _ in range(REPEATS):
         timing, pairs = run_once(path, method, queries)
@@ -95,7 +105,7 @@ def measure(path, method, queries):
     return {"runs": runs, "median": med}, pairs
 
 
-def main():
+def main() -> None:
     output = {
         "python": sys.version,
         "os": platform.platform(),

@@ -97,6 +97,7 @@ def test_length_counts_original_lines(submission, context):
         ("\na\nb\n", "a\nb\n", ((2, 3),)),
         ("a\n b\n", "a\nb\n", ()),
         ("aa\nb\n", "a\nb\n", ()),
+        ("import math\n# start\nx = 1\n", "import math\n# start\n", ((1, 2),)),
         ("a\na\na\n", "a\na", ((1, 2), (2, 3))),
         ("a\n", "", ()),
         (" \n", " \n", ()),

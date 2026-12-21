@@ -34,6 +34,7 @@ class JobLogger:
             "status": job.status,
             "duration_ms": round(duration_ms, 2),
             "error_code": error_code or job.error_code,
+            "analyzer_id": job.analyzer_id,
             "analyzer_version": analyzer_version,
         }
         level = logging.ERROR if error_code else logging.INFO

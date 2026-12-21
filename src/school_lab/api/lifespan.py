@@ -34,7 +34,7 @@ async def lifespan(
     db_url = url or database_url()
 
     async with database_sessions(db_url) as (sessions, sync_sessions):
-        submissions, jobs = build_services(
+        submissions, jobs, decisions = build_services(
             sessions,
             sync_sessions,
             logger=LOGGER,
@@ -45,6 +45,7 @@ async def lifespan(
         app.state.sessions = sessions
         app.state.submissions = submissions
         app.state.jobs = jobs
+        app.state.decisions = decisions
 
         async with jobs:
             task = asyncio.create_task(recover(app, logger=LOGGER, retry=RetryPolicy()))

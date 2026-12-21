@@ -1,9 +1,13 @@
 from dataclasses import asdict, dataclass, field
 from typing import Literal
+from uuid import uuid4
 
-from pydantic import RootModel
+from pydantic import BaseModel, ConfigDict, RootModel
 
 from school_lab.errors import SubmissionError
+from school_lab.jobs.models import Timestamp, utc_timestamp
+
+DecisionOutcome = Literal["no_issue", "needs_clarification", "policy_violation"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,3 +114,27 @@ class AnalysisContext:
             "mode": self.mode,
             "config_version": self.config_version,
         }
+
+
+@dataclass(frozen=True, slots=True)
+class TeacherDecision:
+    report_id: str
+    teacher_id: str
+    outcome: DecisionOutcome
+    rationale: str | None = None
+    decision_id: str = field(default_factory=lambda: str(uuid4()))
+    created_at: str = field(default_factory=utc_timestamp)
+
+
+class TeacherDecisionRecord(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    decision_id: str
+    report_id: str
+    teacher_id: str
+    outcome: DecisionOutcome
+    rationale: str | None
+    created_at: Timestamp
+
+    def to_domain(self) -> TeacherDecision:
+        return TeacherDecision(**self.model_dump(mode="json"))

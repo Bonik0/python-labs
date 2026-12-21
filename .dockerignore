@@ -1,0 +1,10 @@
+**
+!pyproject.toml
+!src/**
+!alembic/**
+!alembic.ini
+!data/assignments.json
+**/__pycache__
+**/*.egg-info
+**/*.pyc
+**/.env*

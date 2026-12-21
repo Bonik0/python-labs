@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from collections.abc import Sequence
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from dataclasses import replace
 from itertools import repeat
@@ -11,11 +12,11 @@ from statistics import median
 from threading import Lock
 from time import perf_counter, sleep
 
-from school_lab.application import build_application, build_job_service
+from school_lab.application import Application, build_application, build_job_service
 from school_lab.assignments import load_assignments
 from school_lab.backend import import_source
 from school_lab.jobs.retry import RetryPolicy
-from school_lab.models import AnalysisContext
+from school_lab.models import AnalysisContext, AnalysisReport, Submission
 from school_lab.services import AnalysisService
 from school_lab.sources import JSONLSource
 
@@ -27,7 +28,11 @@ REPEATS = 3
 IO_DELAY = 0.02
 
 
-def load_corpus():
+Corpus = tuple[Submission, ...]
+Timing = tuple[float, int]
+
+
+def load_corpus() -> tuple[Corpus, AnalysisContext]:
     path = ROOT / "data/lab2/submissions.jsonl"
     app = build_application()
     summary = import_source(JSONLSource(path), app.submission_service)
@@ -39,14 +44,16 @@ def load_corpus():
     return corpus, context
 
 
-def build_with_corpus(corpus):
+def build_with_corpus(corpus: Corpus) -> Application:
     app = build_application()
     for submission in corpus:
         app.submission_service.accept(submission)
     return app
 
 
-def run_job(workload, corpus, submission_id, context):
+def run_job(
+    workload: str, corpus: Corpus, submission_id: str, context: AnalysisContext
+) -> bool:
     try:
         if workload == "I/O":
             sleep(IO_DELAY)
@@ -59,7 +66,13 @@ def run_job(workload, corpus, submission_id, context):
     return True
 
 
-def measure(workload, mode, corpus, ids, context):
+def measure(
+    workload: str,
+    mode: str,
+    corpus: Corpus,
+    ids: Sequence[str],
+    context: AnalysisContext,
+) -> Timing:
     inputs = (repeat(workload), repeat(corpus), ids, repeat(context))
     start = perf_counter()
     if mode == "sequential":
@@ -77,7 +90,9 @@ def measure(workload, mode, corpus, ids, context):
     return perf_counter() - start, len(ids) - completed
 
 
-def print_row(workload, mode, runs, baseline):
+def print_row(
+    workload: str, mode: str, runs: Sequence[Timing], baseline: float
+) -> None:
     elapsed = median(seconds for seconds, _ in runs)
     throughput = median((JOB_COUNT - errors) / seconds for seconds, errors in runs)
     errors = sum(errors for _, errors in runs)
@@ -89,13 +104,15 @@ def print_row(workload, mode, runs, baseline):
 
 
 class MeasuredAnalysisService(AnalysisService):
-    def __init__(self, service, delay):
+    def __init__(self, service: AnalysisService, delay: float) -> None:
         super().__init__(service.repository, service.registry)
         self.delay = delay
         self.lock = Lock()
         self.active = self.peak = 0
 
-    def run(self, submission_id, analyzer_name, context):
+    def run(
+        self, submission_id: str, analyzer_name: str, context: AnalysisContext
+    ) -> AnalysisReport:
         with self.lock:
             self.active += 1
             self.peak = max(self.peak, self.active)
@@ -108,7 +125,9 @@ class MeasuredAnalysisService(AnalysisService):
                 self.active -= 1
 
 
-async def run_through_service(app, ids, analyzer_id, context):
+async def run_through_service(
+    app: Application, ids: Sequence[str], analyzer_id: str, context: AnalysisContext
+) -> int:
     async with build_job_service(
         app, retry=RetryPolicy(), concurrency_limit=WORKERS
     ) as service:
@@ -136,7 +155,13 @@ async def run_through_service(app, ids, analyzer_id, context):
         return errors
 
 
-def measure_in_app(workload, concurrent, corpus, ids, context):
+def measure_in_app(
+    workload: str,
+    concurrent: bool,
+    corpus: Corpus,
+    ids: Sequence[str],
+    context: AnalysisContext,
+) -> tuple[Timing, int]:
     analyzer_id = "length" if workload == "I/O" else "token-jaccard"
     app = build_with_corpus(corpus)
     service = MeasuredAnalysisService(
@@ -160,7 +185,7 @@ def measure_in_app(workload, concurrent, corpus, ids, context):
     return (elapsed, errors), service.peak
 
 
-def main():
+def main() -> None:
     corpus, context = load_corpus()
     ids = tuple(item.submission_id for item in corpus[:JOB_COUNT])
     if len(ids) != JOB_COUNT:
