@@ -66,7 +66,9 @@ def setup_jobs(count, *, retry=None, **limits):
     for i in range(count):
         app.submission_service.accept(replace(SUBMISSION, submission_id=f"s{i}"))
     analyzer = SlowAnalyzer()
-    app.analysis_service.registry.register("slow", lambda: analyzer)
+    app.analysis_service.registry.register(
+        "slow", lambda: analyzer, version=analyzer.analyzer_version
+    )
     jobs = build_job_service(app, retry=retry or RetryPolicy(), **limits)
     return app, jobs, analyzer
 
@@ -305,6 +307,7 @@ async def test_worker_logs_failed_commit_before_shutdown(monkeypatch, caplog):
     ]
     assert len(errors) == 1
     assert errors[0]["status"] == "running"
+    assert errors[0]["analyzer_version"] == analyzer.analyzer_version
     assert errors[0]["attempt_no"] == 1
     assert analyzer.active == 0
 
@@ -360,6 +363,7 @@ async def test_transient_history_and_logs(failures, caplog, monkeypatch):
         ("completed" if status == "succeeded" else "finished", status, 3),
     ]
     for event in events:
+        assert event["analyzer_version"] == analyzer.analyzer_version
         assert event["correlation_id"] == event["job_id"] == job.job_id
         assert {
             "status",
@@ -545,6 +549,7 @@ async def test_recovery_retries_without_starting_partial_backlog(monkeypatch, ca
     events = [
         json.loads(r.message) for r in caplog.records if r.name == "uvicorn.error.jobs"
     ]
+    assert all(e["analyzer_version"] == analyzer.analyzer_version for e in events)
     assert [e["job_id"] for e in events if e["event"] == "recovered"] == [
         "first",
         "second",
@@ -556,7 +561,7 @@ async def test_recovery_retries_without_starting_partial_backlog(monkeypatch, ca
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("status", ["failed", "timed_out"])
-async def test_analyzer_id_on_unsuccessful_attempt(status, caplog):
+async def test_analyzer_metadata_on_unsuccessful_attempt(status, caplog):
     _, jobs, analyzer = setup_jobs(
         1, timeout_seconds=0.05 if status == "timed_out" else 3
     )
@@ -576,5 +581,41 @@ async def test_analyzer_id_on_unsuccessful_attempt(status, caplog):
     ]
     assert [e["event"] for e in events] == ["queued", "started", "finished"]
     assert all(
-        e["analyzer_id"] == "slow" and e["analyzer_version"] is None for e in events
+        e["analyzer_id"] == "slow"
+        and e["analyzer_version"] == analyzer.analyzer_version
+        for e in events
     )
+
+
+@pytest.mark.asyncio
+async def test_job_logs_version_without_creating_analyzer(caplog):
+    app, jobs, _ = setup_jobs(1, concurrency_limit=1)
+    calls = []
+
+    def broken_factory():
+        calls.append("create")
+        raise RuntimeError("Ошибка фабрики")
+
+    app.analysis_service.registry.register("broken", broken_factory, version="2.3")
+    caplog.set_level("INFO", logger="uvicorn.error.jobs")
+    async with jobs:
+        cancelled = await jobs.submit("s0", "broken", CONTEXT)
+        await jobs.cancel(cancelled.job_id)
+        assert not calls
+        failed = await jobs.submit("s0", "broken", CONTEXT)
+        await wait_for_status(jobs, failed, "failed")
+        missing = await jobs.submit("s0", "unknown", CONTEXT)
+        await wait_for_status(jobs, missing, "failed")
+
+    assert calls == ["create"]
+    events = [
+        json.loads(r.message) for r in caplog.records if r.name == "uvicorn.error.jobs"
+    ]
+    for job, version, statuses in [
+        (cancelled, "2.3", ["queued", "cancelled"]),
+        (failed, "2.3", ["queued", "running", "failed"]),
+        (missing, None, ["queued", "running", "failed"]),
+    ]:
+        records = [e for e in events if e["job_id"] == job.job_id]
+        assert [e["status"] for e in records] == statuses
+        assert all(e["analyzer_version"] == version for e in records)

@@ -1,5 +1,6 @@
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
+from types import MappingProxyType
 from typing import Protocol
 from uuid import uuid4
 
@@ -213,11 +214,18 @@ class DeclarationAnalyzer:
 class AnalyzerRegistry:
     def __init__(self) -> None:
         self._factories: dict[str, Callable[[], Analyzer]] = {}
+        self._versions: dict[str, str | None] = {}
 
-    def register(self, name: str, factory: Callable[[], Analyzer]) -> None:
+    def register(
+        self, name: str, factory: Callable[[], Analyzer], *, version: str | None = None
+    ) -> None:
         if not name.strip() or name in self._factories:
             raise AnalysisFailure("Требуется непустое уникальное имя анализатора")
         self._factories[name] = factory
+        self._versions[name] = version or getattr(factory, "analyzer_version", None)
+
+    def versions(self) -> Mapping[str, str | None]:
+        return MappingProxyType(self._versions)
 
     def create(self, name: str) -> Analyzer:
         try:

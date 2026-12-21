@@ -89,6 +89,7 @@ def build_registry(
                 repository, search=search, threshold=threshold, config=config
             )
         ),
+        version=config.version,
     )
     return analyzer_registry
 
@@ -110,7 +111,10 @@ def build_job_service(
     executor = JobExecutor(
         repository,
         app.analysis_service,
-        logger=JobLogger(logging.getLogger("uvicorn.error.jobs")),
+        logger=JobLogger(
+            logging.getLogger("uvicorn.error.jobs"),
+            app.analysis_service.registry.versions(),
+        ),
         retry=retry,
         concurrency_limit=concurrency_limit,
         queue_limit=queue_limit,

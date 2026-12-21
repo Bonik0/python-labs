@@ -1,13 +1,17 @@
 import json
 import logging
+from collections.abc import Mapping
 from datetime import datetime
 
 from school_lab.jobs.models import AnalysisJob, utc_timestamp
 
 
 class JobLogger:
-    def __init__(self, logger: logging.Logger) -> None:
+    def __init__(
+        self, logger: logging.Logger, versions: Mapping[str, str | None]
+    ) -> None:
         self._logger = logger
+        self._versions = versions
 
     def log(
         self,
@@ -35,7 +39,7 @@ class JobLogger:
             "duration_ms": round(duration_ms, 2),
             "error_code": error_code or job.error_code,
             "analyzer_id": job.analyzer_id,
-            "analyzer_version": analyzer_version,
+            "analyzer_version": analyzer_version or self._versions.get(job.analyzer_id),
         }
         level = logging.ERROR if error_code else logging.INFO
         self._logger.log(level, json.dumps(payload))

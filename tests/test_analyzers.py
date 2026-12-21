@@ -228,9 +228,29 @@ def test_config_hash_changes_with_version_and_template(submission, context, repo
         assert updated.submission_hash == report.submission_hash
 
 
+def test_registry_versions_without_creating_analyzer():
+    def factory():
+        pytest.fail("Запрос версии вызвал фабрику")
+
+    registry = AnalyzerRegistry()
+    versions = registry.versions()
+    registry.register("length", LengthAnalyzer, version="other")
+    registry.register("explicit", factory, version="2.3")
+    registry.register("unversioned", factory)
+    assert versions == {
+        "length": "other",
+        "explicit": "2.3",
+        "unversioned": None,
+    }
+    assert "missing" not in versions
+    with pytest.raises(TypeError):
+        versions["length"] = "changed"
+
+
 def test_registry():
     registry = AnalyzerRegistry()
     registry.register("length", LengthAnalyzer)
+    assert registry.versions()["length"] == LengthAnalyzer.analyzer_version
     assert isinstance(registry.create("length"), LengthAnalyzer)
     assert registry.create("length") is not registry.create("length")
     for name in (" ", "length"):

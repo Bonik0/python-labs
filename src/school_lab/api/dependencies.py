@@ -44,7 +44,7 @@ def build_services(
     executor = JobExecutor(
         repository,
         analysis,
-        logger=JobLogger(logger),
+        logger=JobLogger(logger, analysis.registry.versions()),
         retry=RetryPolicy(),
         concurrency_limit=concurrency_limit,
         queue_limit=queue_limit,

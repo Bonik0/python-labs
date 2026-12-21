@@ -6,7 +6,7 @@ from school_lab.jobs.models import AnalysisJob
 
 
 def test_job_logger_uses_supplied_logger_and_attempt_number(caplog):
-    logger = JobLogger(logging.getLogger("test.jobs"))
+    logger = JobLogger(logging.getLogger("test.jobs"), {"length": "1"})
     job = AnalysisJob(
         job_id="job",
         submission_id="submission",
@@ -21,7 +21,7 @@ def test_job_logger_uses_supplied_logger_and_attempt_number(caplog):
         finished_at="2026-09-01T10:00:01.123450+00:00",
     )
     with caplog.at_level(logging.INFO, logger="test.jobs"):
-        logger.log(job, "completed", 2, analyzer_version="1")
+        logger.log(job, "completed", 2)
 
     (record,) = caplog.records
     assert record.name == "test.jobs"
