@@ -3,7 +3,7 @@
 - **CLI** проверяет сдачи из JSONL, считает непустые строки, находит совпадения с шаблоном и сравнивает работы.
 - **HTTP-сервис** принимает сдачи с AI-декларацией, выполняет анализ в фоне и хранит отчёты и решения преподавателей в PostgreSQL.
 
-## Установка зависимостей
+## Установка зависимостей для CLI и тестов
 
 Выполняйте команды из корня проекта в Bash. Для CLI и тестов нужен Python 3.11 или новее. Для запуска сервиса достаточно Docker с Compose v2.
 
@@ -30,7 +30,9 @@ python cli/lab2.py --assignment-id assignment-01 --submission-id sub-001 --searc
 
 ## Установка сервиса
 
-При первом запуске создайте `.env` и сгенерируйте три случайных значения.
+Нужны запущенный Docker с Compose v2, OpenSSL, curl и свободные порты `8000` и `55432`.
+
+При первом запуске из корня проекта создайте `.env` и сгенерируйте три случайных значения.
 
 ```bash
 cp .env.example .env
@@ -46,17 +48,17 @@ docker compose up --build -d --wait
 curl -fsS http://127.0.0.1:8000/health/ready
 ```
 
-Миграции применяются автоматически. Ответ `{"status":"ready"}` означает, что сервис готов. Для остановки выполните `docker compose down`.
+Миграции применяются автоматически. Ответ `{"status":"ready"}` означает, что сервис готов.
 
 ## Пример использования сервиса
 
 Откройте [Swagger UI](http://127.0.0.1:8000/docs). В **Authorize** введите токен из `.env` без префикса `Bearer`. Для смены роли нажмите **Logout** и войдите с другим токеном.
 
 1. **Студент.** Отправьте первую строку [синтетических сдач](data/submissions.jsonl) целиком в `POST /submissions`.
-2. Запустите `POST /submissions/sub-001/analysis` с телом `{"analyzer_id":"template","idempotency_key":"run-1"}`. Подставьте полученный `job_id` в `GET /jobs/{job_id}` и дождитесь статуса `succeeded`.
-3. **Преподаватель.** Откройте `GET /submissions/sub-001/reports`, проверьте `explanation` и `evidence`. Скопируйте `report_id` из отчёта.
+2. Укажите `id=sub-001` в `POST /submissions/{id}/analysis` с телом `{"analyzer_id":"template","idempotency_key":"run-1"}`. Подставьте полученный `job_id` в поле `id` запроса `GET /jobs/{id}` и дождитесь статуса `succeeded`.
+3. **Преподаватель.** Выполните `GET /submissions/{id}/reports` с `id=sub-001`. Проверьте `explanation` и `evidence` в массиве `findings`. Скопируйте `report_id` из отчёта.
 4. Отправьте в `POST /reports/{report_id}/decisions` решение `{"outcome":"no_issue","rationale":"Совпадение с разрешённым шаблоном"}`.
-5. **Студент.** Откройте свой отчёт в `GET /submissions/sub-001/reports` и решение преподавателя в `GET /reports/{report_id}/decisions`.
+5. **Студент.** Откройте свой отчёт в `GET /submissions/{id}/reports` с `id=sub-001` и решение преподавателя в `GET /reports/{report_id}/decisions`.
 
 ## Проверки
 
@@ -75,6 +77,10 @@ python -m pytest -q
 python -m ruff check cli scripts src tests
 python -m ruff format --check cli scripts src tests
 ```
+
+## Остановка и повторный запуск
+
+Остановите сервис командой `docker compose down`. Данные сохраняются в томе PostgreSQL. Для повторного запуска используйте `docker compose up -d --wait` с прежним `.env`.
 
 ## Отчёты
 
